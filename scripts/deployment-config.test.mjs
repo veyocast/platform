@@ -8,6 +8,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterEach, test } from "node:test";
 import {
+  githubSecretMaskCommands,
   productionDeploymentEnvironment,
   readProductionCredentials,
   validSupabaseKey
@@ -55,6 +56,16 @@ test("four public settings resolve the existing deployment contract without publ
   for (const [name, value] of Object.entries(resolved)) {
     if (name.startsWith("NEXT_PUBLIC_")) assert.notEqual(value, serverKey);
   }
+});
+
+test("GitHub masks VPS-only credentials and encoded/decoded passwords before child output", () => {
+  const databaseUrl = credentials.SUPABASE_DB_URL.replace("private-password", "private%40password");
+  const commands = githubSecretMaskCommands({ ...credentials, SUPABASE_DB_URL: databaseUrl });
+  assert.ok(commands.includes(`::add-mask::${serverKey}\n`));
+  assert.ok(commands.includes("::add-mask::private%2540password\n"));
+  assert.ok(commands.includes("::add-mask::private@password\n"));
+  assert.ok(commands.includes(databaseUrl.replaceAll("%", "%25")));
+  assert.equal(commands.split("\n").filter(Boolean).length, 4);
 });
 
 for (const [name, value] of [

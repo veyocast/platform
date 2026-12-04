@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { constants } from "node:os";
 import process from "node:process";
 import {
+  githubSecretMaskCommands,
   productionDeploymentEnvironment,
   readProductionCredentials
 } from "./deployment-config.mjs";
@@ -14,6 +15,9 @@ try {
   const environment = target === "production"
     ? productionDeploymentEnvironment(process.env, readProductionCredentials())
     : process.env;
+  if (target === "production" && process.env.GITHUB_ACTIONS === "true") {
+    process.stdout.write(githubSecretMaskCommands(environment));
+  }
   const child = spawn(command, arguments_, { env: environment, stdio: "inherit" });
   const interrupt = () => child.kill("SIGINT");
   const terminate = () => child.kill("SIGTERM");

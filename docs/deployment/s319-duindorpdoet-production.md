@@ -81,6 +81,12 @@ definers. Hun toegangsrechten worden niet blind ingetrokken: daarmee zou de
 device-authenticatie stukgaan. Dit is geen volledige nieuwe audit van alle
 functiebody's en geen claim van nul beveiligingsadviezen.
 
+Bij de branchpush rapporteert GitHub daarnaast 360 bestaande dependency-
+waarschuwingen op main, waaronder 26 critical. Deze telling is niet hetzelfde
+als de databaseadviseurs en is geen bewijs dat alle meldingen productiecode
+raken. S319 wijzigt geen dependencies; beoordeling daarvan blijft afzonderlijk
+nodig en er wordt geen algehele beveiligingsvrijgave geclaimd.
+
 ### VPS en publieke instellingen
 
 - De vier nieuwe publieke productievariabelen zijn toegevoegd aan GitHub.
@@ -109,7 +115,9 @@ geverifieerd. De PostgreSQL-URL wordt gevalideerd en krijgt zo nodig
 De helper draait de verwerking als `deploy`, schrijft atomair een bestand
 `/srv/apps/veyocast/production/.env.supabase` met eigenaar deploy en mode 0600,
 en overschrijft nooit een bestaand bestand. Geen credentials in GitHub-outputs
-of logs. De runtime-wrapper leest ze rechtstreeks voor het childproces;
+of logs. De runtime-wrapper registreert VPS-only geheimen eerst bij GitHubs
+logmaskering, inclusief de gecodeerde en gedecodeerde databasepasswordvorm.
+De wrapper leest de waarden rechtstreeks voor het childproces;
 `GITHUB_ENV` wordt niet gebruikt voor geheimen.
 
 Een directe PostgreSQL-verbinding of projectgebonden session-pooler op poort
@@ -119,7 +127,7 @@ wachtwoord van dit nieuwe lege project in Supabase. Geen geheim in de chat.
 
 ### Controles en resterende gates
 
-De nieuwe configuratie-/provisioningproeven zijn 55/55 groen, inclusief moderne
+De nieuwe configuratie-/provisioningproeven zijn 56/56 groen, inclusief moderne
 en legacy sleutels, verwisselde rechten, verkeerde origins/projecten, TLS,
 bestandsrechten, symlinks/hardlinks, dubbele writes, stagingcompatibiliteit en
 echte SIGINT/SIGTERM-doorgifte met herstel vóór afsluiten.
@@ -129,6 +137,8 @@ annulering: een bestaande runtime-deadlinefixture overschreed haar ongewijzigde
 8000ms-testgrens. Dit rode bewijs is behouden, niet als geslaagd hernoemd.
 De complete finale run met één testbestand tegelijk is 336/336 groen in
 38,216 seconden, zonder skips, retries, gewijzigde deadlines of testasserties.
+Na de aanvullende GitHub-logmaskering slaagt de volledige finale combinatie
+opnieuw: 337/337 in 39,255 seconden, met nul annuleringen/skips/retries.
 Gerichte ESLint, shellsyntax, ShellCheck, workflow-YAML en actionlint zijn groen.
 Alle historische migraties en dependencybestanden zijn ongewijzigd.
 
@@ -136,6 +146,11 @@ Een volledige lokale workspacebuild en de volledige lokale lint-/type-/test-
 gates zijn niet uitgevoerd: de gedeelde schijf heeft onvoldoende bouwreserve.
 Er is geen gedeelde database gereset. De normale GitHub-CI blijft verplicht;
 gerichte controles zijn geen vervanging van die gates.
+
+Broncommit `0b7ada377a93c00c8505fc02a87faa9e2bd08b25` staat in draft-PR
+[#347](https://github.com/veyocast/platform/pull/347). De normale PR Gates en
+Sites reference gates zijn daadwerkelijk gestart. Een aanvullende gerichte
+logmaskeringscommit volgt dezelfde CI; dit is geen groen finale-CI-bewijs.
 
 De gebruiker heeft het adres voor de eerste echte platformbeheerder opgegeven,
 maar er is nog geen Auth-account of platformrol aangemaakt. Daarvoor worden

@@ -21,6 +21,12 @@ testbestand tegelijk, nul retries/skips en ongewijzigde assertion-/timeoutgrenze
 Een eerdere gecombineerde run met één 8000ms-deadlineannulering blijft als rood
 bewijs bewaard. Geen wijziging aan die bestaande hersteltest of Playerlogica.
 
+S319 logmaskering — VPS-only serversleutel, DSN en gecodeerd/gedecodeerd
+databasewachtwoord worden vóór child-output bij GitHub-maskering geregistreerd.
+56/56 nieuwe proeven en finale gecombineerde 337/337 groen in 39,255s,
+nul annuleringen/skips/retries. Draft-PR #347 heeft echte normale CI gestart;
+credentials zijn nog niet ingevoerd, runtime en oude projecten blijven intact.
+
 S317 normale CI vond tweemaal een bestaande Goal-fixturerace: de font-ready-
 remount ontkoppelde de gemeten fallbacknode, waardoor de referentie 0×0 kreeg.
 Na expliciete scope-/stoprapportage wacht alleen die bestaande test nu op de

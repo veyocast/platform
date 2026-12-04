@@ -10,6 +10,15 @@ const privateNames = new Set([
   "SENDGRID_FROM_EMAIL", "VEYOCAST_INQUIRY_EMAIL", "RETENTION_ENFORCEMENT_ENABLED"
 ]);
 
+export function githubSecretMaskCommands(environment) {
+  const password = new URL(environment.SUPABASE_DB_URL).password;
+  let decodedPassword = password;
+  try { decodedPassword = decodeURIComponent(password); } catch { decodedPassword = password; }
+  return [...new Set([
+    environment.SUPABASE_SERVICE_ROLE_KEY, environment.SUPABASE_DB_URL, password, decodedPassword
+  ])].filter(Boolean).map((value) => `::add-mask::${value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}\n`).join("");
+}
+
 export function validSupabaseKey(value, role, projectRef) {
   if (typeof value !== "string") return false;
   const prefix = role === "anon" ? "sb_publishable_" : "sb_secret_";
