@@ -52,11 +52,11 @@ jobs:
         env:
           RECOVERY_OPERATION: ${{ inputs.operation }}
           EXPECTED_RUNTIME_SHA: ${{ inputs.expected_runtime_sha }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: node scripts/recover-postgrest-schema-cache.mjs "$RECOVERY_OPERATION" "$EXPECTED_RUNTIME_SHA"
+          DATABASE_URL: ${{ vars.DATABASE_URL }}
+          PUBLISHABLE_KEY: ${{ vars.PUBLISHABLE_KEY }}
+          MODE: ${{ vars.MODE }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+        run: node scripts/with-deployment-config.mjs production -- node scripts/recover-postgrest-schema-cache.mjs "$RECOVERY_OPERATION" "$EXPECTED_RUNTIME_SHA"
       - name: Retain sanitized recovery observations
         if: always() && steps.clear_readbacks.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -1,5 +1,26 @@
 # VeyoCast Task Ledger
 
+S319 — In uitvoering: nieuw leeg Supabase-project `sosqozwakqvxhxgtombb` onder
+Duindorpdoet aangemaakt na expliciete kosten- en leegstarttoestemming. Canonieke
+main-SHA `7cfbc5a538480532712a85befc52da5bbc914286`; geen oude data geïmporteerd,
+geen productieomschakeling. Ownership en cutovergates staan in
+`prompts/sprints/S319-duindorpdoet-production.md`.
+
+S319 vervolg — Alle 227 canonieke migraties daadwerkelijk uitgevoerd en de
+complete remote historie met oorspronkelijke versies/namen en SHA-256 bewezen.
+209/209 publieke tabellen hebben RLS. Echte A/B-lees-/schrijfisolatie en anonieme
+afscherming slagen; fixtures volledig teruggerold, nul klanten/Auth/media.
+VPS-HTTPS/public-keycontrole groen; 55 nieuwe configuratie-/provisioningproeven
+en eerste 333 gecombineerde infrastructuurproeven groen. Private terminalhelper
+en VPS-backups gereed; vier publieke GH-instellingen toegevoegd. Oude variabelen,
+runtime en projecten blijven behouden. Credentials, Auth-beheerder, finale CI,
+gezonde staging en daadwerkelijke productiecutover zijn nog open.
+
+S319 finale lokale infrastructuurrun — 336/336 groen in 38,216s met één
+testbestand tegelijk, nul retries/skips en ongewijzigde assertion-/timeoutgrenzen.
+Een eerdere gecombineerde run met één 8000ms-deadlineannulering blijft als rood
+bewijs bewaard. Geen wijziging aan die bestaande hersteltest of Playerlogica.
+
 S317 normale CI vond tweemaal een bestaande Goal-fixturerace: de font-ready-
 remount ontkoppelde de gemeten fallbacknode, waardoor de referentie 0×0 kreeg.
 Na expliciete scope-/stoprapportage wacht alleen die bestaande test nu op de

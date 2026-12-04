@@ -49,7 +49,11 @@ jobs:
         run: pnpm test --concurrency=1
 
       - name: Validate bounded Data API recovery
-        run: node --test scripts/recover-postgrest-schema-cache.test.mjs
+        run: |
+          pnpm exec eslint scripts/deployment-config.mjs scripts/deployment-config.test.mjs scripts/with-deployment-config.mjs scripts/preflight-deployment.mjs scripts/provision-production-supabase.mjs scripts/provision-production-supabase.test.mjs --max-warnings=0
+          node --test scripts/recover-postgrest-schema-cache.test.mjs scripts/deployment-config.test.mjs scripts/provision-production-supabase.test.mjs
+          bash -n scripts/configure-production-supabase.sh
+          shellcheck scripts/configure-production-supabase.sh
 
       - name: Validate bounded native workflow rerequest
         run: |

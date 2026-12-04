@@ -1,0 +1,149 @@
+# S319 — Nieuwe lege productie
+
+## Vastgesteld op 4 december 2026
+
+- Het nieuwe project `veyocast-production` is aangemaakt onder Duindorpdoet,
+  projectreferentie `sosqozwakqvxhxgtombb`, regio `eu-central-1`, PostgreSQL 17.12.
+- Publieke API: `https://sosqozwakqvxhxgtombb.supabase.co`.
+- Voor bootstrap: nul applicatietabellen, Auth-gebruikers en Storage-objecten.
+- De oude VeyoCast-projecten zijn inactief onder NXTTRACK/Primary. Deze worden
+  niet gewijzigd en hun inhoud wordt niet geïmporteerd.
+- Productie is nog niet omgeschakeld. Een nieuw project alleen is geen herstel
+  van Control, bestaande accounts of eerder gekoppelde players.
+
+## Configuratiecontract
+
+De gewenste publieke productievariabelen zijn:
+
+| Naam | Betekenis |
+| --- | --- |
+| `DATABASE_URL` | Publieke Supabase-HTTPS-API-URL, nooit een PostgreSQL-DSN |
+| `PUBLISHABLE_KEY` | Publieke Supabase publishable key |
+| `MODE` | `supabase` |
+| `APP_ORIGIN` | `https://veyocast.nl` |
+
+Control blijft op `https://control.veyocast.nl`, Player op
+`https://player.veyocast.nl`. De marketing-origin vervangt geen Auth-redirect.
+Staging blijft een afzonderlijke omgeving en project. Bestaande variabelen
+worden pas verwijderd nadat alle deployment- en onderhoudslezers zijn aangepast
+en geverifieerd. Privéserversleutels en migratiecredentials blijven noodzakelijk;
+de vier publieke instellingen vervangen die niet.
+
+## Cutovergates
+
+1. De 227 ongewijzigde migraties van de vastgelegde main-SHA zijn uitgevoerd,
+   met aantoonbare en CLI-compatibele migratiehistorie.
+2. RLS, tenantisolatie en API-autorisatie zijn gecontroleerd zonder blijvende
+   testklanten, testgebruikers of testmedia.
+3. Geldige servercredentials staan in een privéconfiguratie met mode 0600 op
+   de VPS. Geen credential in chat, broncode, publieke variabelen of loguitvoer.
+4. Auth-origins, redirects, e-mailvoorziening en de eerste echte platformbeheerder
+   zijn ingericht. Er wordt geen eigenaar afgeleid uit een Git-auteursadres.
+5. Normale lint-, type-, test-, build- en releasegates zijn groen; staging en
+   productie gebruiken de bestaande same-SHA-promotie met healthcontroles.
+6. Een privébackup van de oude configuratie en een expliciet rollbackpad zijn
+   aanwezig vóór de omschakeling. Oude projecten en lokale playercaches blijven
+   behouden. Oude devicecredentials werken niet automatisch op een lege database.
+
+## Actuele bewijsstatus
+
+### Schema en gegevens
+
+Alle 227 ongewijzigde migraties zijn achtereenvolgens op het nieuwe project
+uitgevoerd via de geautoriseerde Duindorpdoet-koppeling. Iedere toolgegenereerde
+historierij is alleen na controle op precies één volledige bronstatement en een
+inhoudsmatch naar de oorspronkelijke CLI-versie en -naam overgezet. De volledige
+historie is daarna opnieuw gecontroleerd: versie, naam, aantal statements en de
+PostgreSQL-berekende SHA-256 komen voor alle 227 bestanden overeen met de bron.
+Er is geen samengevoegde fictieve baselinemigratie of schema-only import gebruikt.
+
+De database bevat 209 publieke tabellen; alle 209 hebben RLS ingeschakeld.
+Een echte teruggerolde transactie controleert eigen tenant-/playlistlezing,
+toegestane eigen update, geweigerde cross-tenantlezing/-update/-insert en
+anonieme afscherming. Na afloop: nul tenants, Auth-gebruikers, playlists en
+platformmemberships. Storage bevat nul objecten. De test staat in
+`scripts/migrations/s319-empty-project-rls-check.sql`; niet uitvoeren nadat echte
+gegevens of een beheeraccount zijn aangemaakt.
+
+Een echte HTTPS-controle vanaf de VPS accepteert de nieuwe publishable key en
+geeft op de tenantlijst HTTP 200 met een lege array terug. Dit is geen bewijs
+van een voltooide Control-login of van de geheime PostgreSQL-verbinding.
+
+### Beveiligingsadviezen
+
+Supabase heeft security, performance en health daadwerkelijk gecontroleerd.
+Er zijn geen critical-bevindingen, maar wel bestaande waarschuwingen uit main:
+23 anoniem aanroepbare definers, 307 definers voor ingelogde gebruikers,
+vier RLS-initplanmeldingen en tien overlappende permissive policies. De 23
+anonieme functies zijn de bestaande Player-/pairing-/Engage-ingangen; alle
+hebben een expliciete `search_path`, evenals de overige publieke/private
+definers. Hun toegangsrechten worden niet blind ingetrokken: daarmee zou de
+device-authenticatie stukgaan. Dit is geen volledige nieuwe audit van alle
+functiebody's en geen claim van nul beveiligingsadviezen.
+
+### VPS en publieke instellingen
+
+- De vier nieuwe publieke productievariabelen zijn toegevoegd aan GitHub.
+  De acht oude variabelen zijn bewust nog niet verwijderd: main en de actieve
+  runtime gebruiken tot de gecontroleerde cutover het oude contract.
+- De bestaande runtime en publieke GitHub-variabelen zijn vóór deze wijziging
+  privé geback-upt in
+  `/srv/apps/veyocast/production/operations/s319-bootstrap/` (mode 0600).
+- `migration-proof.json` bevat de bronmanifesten en teruggerolde RLS-uitkomst.
+- De root-owned helper is geplaatst als
+  `/usr/local/sbin/veyocast-configure-production-supabase`; modules staan onder
+  `/usr/local/lib/veyocast/s319/`. De publieke kandidaatconfiguratie staat in
+  `/etc/veyocast/s319-production-public.json` en bevat geen serversleutel.
+
+Voer op de VPS uit:
+
+```bash
+sudo /usr/local/sbin/veyocast-configure-production-supabase
+```
+
+Deze terminalprompt leest de serversleutel en PostgreSQL-URL verborgen, buiten
+commandoregel en shellhistorie. Gebruik uitsluitend het nieuwe project. De
+serversleutel wordt met een read-only Auth Admin-aanroep tegen de juiste origin
+geverifieerd. De PostgreSQL-URL wordt gevalideerd en krijgt zo nodig
+`sslmode=require`; de echte SQL-login moet daarna afzonderlijk slagen.
+De helper draait de verwerking als `deploy`, schrijft atomair een bestand
+`/srv/apps/veyocast/production/.env.supabase` met eigenaar deploy en mode 0600,
+en overschrijft nooit een bestaand bestand. Geen credentials in GitHub-outputs
+of logs. De runtime-wrapper leest ze rechtstreeks voor het childproces;
+`GITHUB_ENV` wordt niet gebruikt voor geheimen.
+
+Een directe PostgreSQL-verbinding of projectgebonden session-pooler op poort
+5432 is toegestaan. Vervang een wachtwoordplaceholder uit Connect door het
+werkelijke projectwachtwoord; zo nodig reset de beheerder uitsluitend het
+wachtwoord van dit nieuwe lege project in Supabase. Geen geheim in de chat.
+
+### Controles en resterende gates
+
+De nieuwe configuratie-/provisioningproeven zijn 55/55 groen, inclusief moderne
+en legacy sleutels, verwisselde rechten, verkeerde origins/projecten, TLS,
+bestandsrechten, symlinks/hardlinks, dubbele writes, stagingcompatibiliteit en
+echte SIGINT/SIGTERM-doorgifte met herstel vóór afsluiten.
+De eerste gecombineerde infrastructuurrun was 333/333 groen. De volgende run,
+inclusief drie nieuwe signaleringsproeven, had 335 geslaagde proeven en één
+annulering: een bestaande runtime-deadlinefixture overschreed haar ongewijzigde
+8000ms-testgrens. Dit rode bewijs is behouden, niet als geslaagd hernoemd.
+De complete finale run met één testbestand tegelijk is 336/336 groen in
+38,216 seconden, zonder skips, retries, gewijzigde deadlines of testasserties.
+Gerichte ESLint, shellsyntax, ShellCheck, workflow-YAML en actionlint zijn groen.
+Alle historische migraties en dependencybestanden zijn ongewijzigd.
+
+Een volledige lokale workspacebuild en de volledige lokale lint-/type-/test-
+gates zijn niet uitgevoerd: de gedeelde schijf heeft onvoldoende bouwreserve.
+Er is geen gedeelde database gereset. De normale GitHub-CI blijft verplicht;
+gerichte controles zijn geen vervanging van die gates.
+
+De gebruiker heeft het adres voor de eerste echte platformbeheerder opgegeven,
+maar er is nog geen Auth-account of platformrol aangemaakt. Daarvoor worden
+eerst de servercredentials, Auth-origin/redirects, e-mailvoorziening en SQL-login
+geverifieerd. Staging staat eveneens nog op het oude inactieve project en moet
+vóór same-SHA-promotie aantoonbaar gezond zijn. Productie is niet omgeschakeld;
+geen applicatie-uitrol of succesvolle login wordt vooruit geclaimd.
+
+De bestaande dagelijkse retentionjob faalde op 4 december aantoonbaar met
+`ENOTFOUND` voor de oude productie-API. De hostrunner werkt dus wel; een
+gezonde frontend of geslaagde checkout bewijst geen bereikbare database.

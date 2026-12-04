@@ -368,37 +368,30 @@ jobs:
       - name: Verify and deploy exact staging release
         shell: bash
         env:
-          CONTROL_BIND_PORT: ${{ vars.CONTROL_BIND_PORT }}
-          CONTROL_HOST: ${{ vars.CONTROL_HOST }}
+          DATABASE_URL: ${{ vars.DATABASE_URL }}
+          PUBLISHABLE_KEY: ${{ vars.PUBLISHABLE_KEY }}
+          MODE: ${{ vars.MODE }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}
           DEVICE_LAB_ACCESS_TOKEN: ${{ secrets.DEVICE_LAB_ACCESS_TOKEN }}
           DEVICE_LAB_SESSION_SECRET: ${{ secrets.DEVICE_LAB_SESSION_SECRET }}
           RELEASE_SHA: ${{ needs.deploy-staging.outputs.release_sha }}
-          MARKETING_BIND_PORT: ${{ vars.MARKETING_BIND_PORT }}
-          MARKETING_HOST: ${{ vars.MARKETING_HOST }}
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
-          PLAYER_BIND_PORT: ${{ vars.PLAYER_BIND_PORT }}
-          PLAYER_HOST: ${{ vars.PLAYER_HOST }}
           SLACK_ALERT_WEBHOOK_URL: ${{ secrets.SLACK_ALERT_WEBHOOK_URL }}
           SENDGRID_API_KEY: ${{ secrets.SENDGRID_API_KEY }}
-          SENDGRID_FROM_EMAIL: ${{ vars.SENDGRID_FROM_EMAIL }}
-          VEYOCAST_INQUIRY_EMAIL: ${{ vars.VEYOCAST_INQUIRY_EMAIL }}
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -Eeuo pipefail
           [[ $(docker image inspect --format '{{.Id}}' "veyocast-control:${RELEASE_SHA}") == '${{ needs.deploy-staging.outputs.control_digest }}' ]]
           [[ $(docker image inspect --format '{{.Id}}' "veyocast-player:${RELEASE_SHA}") == '${{ needs.deploy-staging.outputs.player_digest }}' ]]
           [[ $(docker image inspect --format '{{.Id}}' "veyocast-marketing:${RELEASE_SHA}") == '${{ needs.deploy-staging.outputs.marketing_digest }}' ]]
           [[ $(docker image inspect --format '{{.Id}}' "veyocast-media-worker:${RELEASE_SHA}") == '${{ needs.deploy-staging.outputs.worker_digest }}' ]]
-          bash scripts/deploy-vps.sh production deploy
+          node scripts/with-deployment-config.mjs production -- bash scripts/deploy-vps.sh production deploy
 
       - name: Prove live pairing and standalone LG recovery on production
         shell: bash
         env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          DATABASE_URL: ${{ vars.DATABASE_URL }}
+          PUBLISHABLE_KEY: ${{ vars.PUBLISHABLE_KEY }}
+          MODE: ${{ vars.MODE }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}
           PLAYER_ORIGIN: https://player.veyocast.nl
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: bash scripts/smoke-player-pairing-recovery.sh
+        run: node scripts/with-deployment-config.mjs production -- bash scripts/smoke-player-pairing-recovery.sh

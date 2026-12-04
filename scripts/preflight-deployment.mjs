@@ -1,4 +1,7 @@
+import { Buffer } from "node:buffer";
 import process from "node:process";
+import { URL } from "node:url";
+import { validSupabaseKey } from "./deployment-config.mjs";
 
 const target = process.argv[2];
 
@@ -73,8 +76,8 @@ if (
   fail("SUPABASE_DB_URL");
 }
 
-validateJwt("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
-validateJwt("SUPABASE_SERVICE_ROLE_KEY", "service_role");
+validateKey("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
+validateKey("SUPABASE_SERVICE_ROLE_KEY", "service_role");
 validateEncryptionKey();
 
 if (required("DEVICE_LAB_ACCESS_TOKEN").length < 24) fail("DEVICE_LAB_ACCESS_TOKEN");
@@ -84,17 +87,8 @@ if (!/^[A-Za-z0-9._~+/=-]+$/.test(required("DEVICE_LAB_SESSION_SECRET"))) fail("
 
 process.stdout.write(`Deploymentpreflight voor ${target} is geldig.\n`);
 
-function validateJwt(name, expectedRole) {
-  const parts = required(name).split(".");
-  if (parts.length !== 3 || parts.some((part) => !/^[A-Za-z0-9_-]+$/.test(part))) fail(name);
-
-  try {
-    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-    if (payload.role !== expectedRole || typeof payload.ref !== "string") fail(name);
-    if (payload.ref !== projectRef) fail(name);
-  } catch {
-    fail(name);
-  }
+function validateKey(name, expectedRole) {
+  if (!validSupabaseKey(required(name), expectedRole, projectRef)) fail(name);
 }
 
 function validateEncryptionKey() {
