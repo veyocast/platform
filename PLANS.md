@@ -1,5 +1,11 @@
 # VeyoCast MVP Plan
 
+S319 bouwt de expliciet goedgekeurde lege productie onder Duindorpdoet op.
+De vier publieke productie-instellingen vervangen geen private servercredentials.
+Oude projecten, staging en gedeelde lokale gegevens blijven intact; cutover volgt
+pas na schema-/RLS-/Auth-/runtimebewijs en normale same-SHA-releasegates.
+Zie `docs/deployment/s319-duindorpdoet-production.md`.
+
 S317 bouwt de standaard-uit Control-agent met echte domeinservices, onveranderlijk
 backendakkoord, gedeeltelijke receipts, privébijlagen/TUS, officiële server-side
 beeldgeneratie, AAL2-platformconfiguratie en verzoekniveau-verbruiksregistratie.
