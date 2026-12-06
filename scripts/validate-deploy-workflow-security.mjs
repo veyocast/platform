@@ -56,7 +56,9 @@ assertMatch(publicationProbeWorkflow, /environment: \$\{\{ inputs\.target_enviro
 assertMatch(publicationProbeWorkflow, /timeout-minutes: 5/, "Diagnose heeft een begrensde jobduur.");
 assertMatch(publicationProbeWorkflow, /ref: \$\{\{ github\.sha \}\}\n {10}persist-credentials: false/, "Checkout moet dezelfde trusted workflow-SHA gebruiken zonder blijvende credentials.");
 assertEqual([...publicationProbeWorkflow.matchAll(/secrets\./g)].length, 1, "Diagnose krijgt uitsluitend de SQL-secret.");
-assertMatch(publicationProbeWorkflow, /SUPABASE_DB_URL: \$\{\{ secrets\.SUPABASE_DB_URL \}\}/, "Diagnose mist de beschermde SQL-binding.");
+assertMatch(publicationProbeWorkflow, /SUPABASE_DB_URL: \$\{\{ inputs\.target_environment == 'staging' && secrets\.SUPABASE_DB_URL \|\| '' \}\}/, "Stagingdiagnose mist de beschermde SQL-binding.");
+assertMatch(publicationProbeWorkflow, /^ {10}VEYOCAST_CREDENTIAL_SCOPE: sql$/m, "Publicatiediagnose mag uitsluitend SQL-credentials ontvangen.");
+assertNotMatch(publicationProbeWorkflow, /SUPABASE_SERVICE_ROLE_KEY/, "Publicatiediagnose krijgt geen server-API-key.");
 assertNotMatch(publicationProbeWorkflow, /\$\{\{ inputs\.[^}]+\}\}[^\n]*\n?(?:[^\n]*run:)/, "Geen inputinterpolatie in shellcommando's.");
 
 const runtimeProbeWorkflow = await readFile(new URL("../.github/workflows/probe-runtime-database.yml", import.meta.url), "utf8");
@@ -86,7 +88,15 @@ for (const [source, mode, entrypoint] of [
   const criticalSteps = probeSteps.filter((step) => step.includes("scripts/probe-with-quiesced-worker.sh"));
   assertEqual(criticalSteps.length, 1, "Precies één vaste critical step bezit de workerquiescence.");
   const criticalStep = criticalSteps[0];
-  assertEqual(readRunScript(criticalStep), fixedDispatch.split("\n").map((line) => line.slice(10)).join("\n"), "De volledige critical scriptbody bevat uitsluitend de vaste dispatch.");
+  const protectedDispatch = [
+    'node scripts/with-deployment-config.mjs "$TARGET_ENVIRONMENT" -- bash -Eeuo pipefail <<\'PROBE_COMMAND\'',
+    ...fixedDispatch.split("\n").map((line) => line.slice(10)),
+    "PROBE_COMMAND"
+  ].join("\n");
+  assertEqual(readRunScript(criticalStep), protectedDispatch, "De volledige critical scriptbody bevat uitsluitend de beschermde configuratiewrapper en vaste dispatch.");
+  for (const name of ["DATABASE_URL", "PUBLISHABLE_KEY", "MODE", "APP_ORIGIN"]) {
+    assertMatch(criticalStep, new RegExp(`^ {10}${name}: \\$\\{\\{ vars\\.${name} \\}\\}$`, "m"), "De beschermde productieconfiguratie vereist exact de vaste publieke bindingen.");
+  }
   assertMatch(criticalStep, /^ {8}if: \$\{\{ always\(\) && steps\.install_client\.outcome == 'success' && \(inputs\.quiesce_worker \|\| !cancelled\(\)\) \}\}$/m, "De critical step zelf vereist installsuccess en bewaart het herstel bij cancellation.");
   const installStep = probeSteps[probeSteps.indexOf(criticalStep) - 1] ?? "";
   assertMatch(installStep, /^ {6}- name: Install pinned diagnostic client\n {8}if: \$\{\{ success\(\) && !cancelled\(\) \}\}\n {8}id: install_client$/m, "De voorafgaande install bezit het expliciete annuleerbare armingpoint.");

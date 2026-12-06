@@ -23,6 +23,7 @@ import { publicationTrace, type PublicationTrace } from "../_lib/publication-tel
 
 import { LatestPlayerTarget, type PlayerTargetToken } from "../_lib/latest-player-target";
 import { publicationPlaybackOrder } from "../_lib/publication-playback-order";
+import { matchesPlaybackPosition } from "../_lib/player-playback-transition";
 import { goalVideoTelemetry, goalVideoCapabilities } from "../_lib/goal-video-telemetry";
 
 /* eslint-disable @next/next/no-img-element -- Player media URLs come from release manifests and must render directly. */
@@ -676,7 +677,7 @@ export function PlayerRuntime() {
       playbackReadyRef.current = false;
       setPlaybackAttempt((attempt) => attempt + 1);
       setPlaybackOccurrence(value => value + 1);
-      setRuntime((value) => isPlaybackRuntime(value) && value.release === snapshot.release
+      setRuntime((value) => isPlaybackRuntime(value) && matchesPlaybackPosition(value, snapshot)
         ? { ...value, activeIndex: nextIndex, publicationPass: pass?.length ? pass.slice(1) : undefined,
             syncMessage: recoveryMessage ?? value.syncMessage } : value);
     } finally {

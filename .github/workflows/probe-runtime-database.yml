@@ -65,20 +65,26 @@ jobs:
       - name: Check scoped SQL and Data API separately
         if: ${{ always() && steps.install_client.outcome == 'success' && (inputs.quiesce_worker || !cancelled()) }}
         run: |
+          node scripts/with-deployment-config.mjs "$TARGET_ENVIRONMENT" -- bash -Eeuo pipefail <<'PROBE_COMMAND'
           case "$QUIESCE_WORKER" in
             true) exec bash scripts/probe-with-quiesced-worker.sh runtime "$TARGET_ENVIRONMENT" "$EXPECTED_RUNTIME_SHA" "$TENANT_ID" ;;
             false) exec node scripts/probe-runtime-database.mjs "$TARGET_ENVIRONMENT" "$EXPECTED_RUNTIME_SHA" "$TENANT_ID" ;;
             *) echo 'PROBE_SCOPE_INVALID' >&2; exit 64 ;;
           esac
+          PROBE_COMMAND
         env:
           TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
           EXPECTED_RUNTIME_SHA: ${{ inputs.expected_runtime_sha }}
           TENANT_ID: ${{ inputs.tenant_id }}
           QUIESCE_WORKER: ${{ inputs.quiesce_worker }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DATABASE_URL: ${{ vars.DATABASE_URL }}
+          PUBLISHABLE_KEY: ${{ vars.PUBLISHABLE_KEY }}
+          MODE: ${{ vars.MODE }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ inputs.target_environment == 'staging' && vars.NEXT_PUBLIC_SUPABASE_URL || '' }}
+          SUPABASE_PROJECT_REF: ${{ inputs.target_environment == 'staging' && vars.SUPABASE_PROJECT_REF || '' }}
+          SUPABASE_DB_URL: ${{ inputs.target_environment == 'staging' && secrets.SUPABASE_DB_URL || '' }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ inputs.target_environment == 'staging' && secrets.SUPABASE_SERVICE_ROLE_KEY || '' }}
       - name: Preserve ordinary workflow cancellation
         if: ${{ cancelled() && inputs.quiesce_worker }}
         run: |
