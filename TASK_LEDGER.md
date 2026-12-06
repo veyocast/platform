@@ -13,7 +13,11 @@ alle assertions/deadlines ongewijzigd, lagere lokale taakconcurrentie).
 Na gebruikerskeuze is verborgen, vaste-project-, root-only Management API-
 invoer toegevoegd met zes uur maximale tmpfs-opslag en zes regressieproeven.
 Hosted hookactivatie, volledige CI en same-SHA-uitrol zijn
-nog niet als voltooid geclaimd. Zie docs/deployment/email-otp-only.md.
+nog niet als voltooid geclaimd. De echte productie-Auth-readback herstelt de
+`contol`-typefout, code-templates en OTP-geldigheid; SMTP/MFA ongewijzigd.
+Staging-Auth blijft op expliciete gebruikerskeuze ongemoeid. Drie verouderde
+Control-browserverwachtingen worden gericht bijgewerkt; geen gateversoepeling.
+Zie docs/deployment/email-otp-only.md.
 
 S319 kandidaatvervolg — Echte SQL-login en gepinde CLI-historie/dry-run groen;
 privébackup gemaakt en archief gecontroleerd, geen terugzetclaim. Eén legitiem

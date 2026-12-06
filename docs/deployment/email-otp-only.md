@@ -131,6 +131,47 @@ loginfixtures gebruiken alleen echte OTP voor afgeschermde lokale
 `@veyocast.test`-identiteiten en weigeren externe origins. De expliciete
 registratie/onboardingproef leest de zes cijfers uit de lokale Mailpit-inbox.
 
+## Hosted voorbereiding en finale browsergates
+
+De ingevoerde tijdelijke beheertoegang is op 6 december daadwerkelijk geverifieerd
+voor uitsluitend de nieuwe productie. De gebruiker kiest expliciet geen
+staging-beheerwijziging. De normale staging-appuitrol blijft verplicht; de
+hosted providervergrendeling wordt alleen voor productie ingericht.
+
+De productie-Auth-configuratie bevatte de typefout `https://contol.veyocast.nl`
+als Site URL én redirect, een uur OTP-geldigheid en templates met automatische
+Auth-links. Een gerichte Management API-PATCH herstelt uitsluitend deze origin
+naar `https://control.veyocast.nl`, de vaste `/auth/confirm`-redirect, 600 seconden
+geldigheid en de vier ingecheckte code-/uitnodigings-/hersteltemplates. Readback
+bevestigt zes cijfers, correcte origin, geen template-Auth-links en ongewijzigde
+overige instellingen, inclusief SMTP en TOTP. De voorafgaande velden zijn
+root-only geback-upt. De hook wordt pas na de canonieke migratie geactiveerd.
+Een aparte read-only controle bevestigt 227 migraties, één juiste owner,
+nul tenants/sessies en nul publieke tabellen zonder RLS; geen ownersessie gemaakt.
+
+De eerste volledige OTP-CI bevestigt Foundation, Database/RLS, echte lokale
+publicatie, native Android en alle Sites-renderers. Control rapporteert 833
+geslaagde en drie mislukte proeven: de oude wachtwoordherstelpagina, het oude
+confirm-redirectlabel en de bewaarde bytehash van de bewust gewijzigde
+sessiecontrole. De herstelproeven verwachten nu expliciet login in plaats van
+een wachtwoordformulier, `reden=sessie`, private headers en de nieuwe exacte
+hash. De gereviewde runtimeverschillen zijn alleen de OTP-helperimport en
+weigering van niet-OTP-methoden na geverifieerde Auth. Alle overige beschermde
+hashes, AAL2-, capability-, layout- en toegankelijkheidsasserties blijven intact.
+Geen deadline, retry, skip of testgate is versoepeld. Deze fixturecorrectie
+vereist opnieuw de normale finale CI vóór merge en uitrol.
+
+De vier gerichte browsergevallen slagen vervolgens lokaal: de echte
+ontwikkelserver bevestigt herstel-/confirmroutes (2/2); de ongewijzigde
+platformlayouts, capability-/AAL2-boundaries en axe op 390/1440 pixels slagen
+eveneens (2/2). Gerichte ESLint en diffcontrole groen. Een eerste lokale poging
+had een niet-gestarte server en module-resolutie buiten de RAM-buildmap; na
+correcte servergereedheid en dependencyresolutie wordt de werkelijke route
+gecontroleerd, niet een HTML-nabootsing. De finale herstelredirect wordt exact
+als `/login?fout=herstel` met zichtbare uitleg geverifieerd. Alle vier oorspronkelijke
+Player-shards zijn ook groen; de aggregaatgate blijft terecht rood zolang de
+Control-fixturecorrectie niet opnieuw door de normale CI is gegaan.
+
 ## Herstel
 
 Een verkeerde/verlopen code vraagt om opnieuw invullen of na de wachttijd een

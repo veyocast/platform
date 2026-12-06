@@ -23,7 +23,7 @@ const protectedHashes: Record<string, string> = {
   "apps/control/app/(shell)/platform/layout.tsx": "aeca3ede7041ffaeabc06578cb1159118ad0bd3623df3421fbc2230d93814807",
   // S297 intentionally replaces separate Media/Studio navigation with Content; all other protected source hashes remain unchanged.
   "apps/control/app/(shell)/_components/control-shell.tsx": "0b081cee02891cec9287bd1d94e66abc4d94acdc12c6331599938a291581c942",
-  "apps/control/lib/control-session.ts": "d91e3675c86090cae4caa58e4b89595342e4066203376a8af7172f13dc8ac367",
+  "apps/control/lib/control-session.ts": "320f76f54b562106cd25b55ba83e0a1207fb7a6a3335eec3222748b0d233f354",
   "packages/ui/src/components/summary-strip.tsx": "9249c886cd1e8df1cd3a1d27b466dca05bc32dcec52504f865572b3018b743b2",
   "packages/ui/src/styles.css": "92f1a37f22f1f58bdedcec9bff5b65d37510e3121de629db02f6797e92ca4f15",
   "apps/control/app/globals.css": "1998a4016e57fa1eb0a38cb2c23b4c1f43f0f58d2d9a88f5e10662e85a659d11",

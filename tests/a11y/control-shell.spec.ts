@@ -720,18 +720,26 @@ test("public auth routes have clear headings and forms", async ({ context, page 
   ).toBeVisible();
   await expect(page.getByLabel("E-mailadres")).toBeVisible();
   await expect(page.getByLabel("Tenant")).toBeVisible();
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
 
   const forgotPasswordPage = await context.newPage();
   await forgotPasswordPage.goto("/forgot-password");
+  await expect(forgotPasswordPage).toHaveURL(/\/login\?fout=herstel$/);
+  await expect(forgotPasswordPage.getByRole("alert").filter({ hasText: "Wachtwoord- en inloglinks worden niet meer gebruikt" })).toBeVisible();
   await expect(
     forgotPasswordPage.getByRole("heading", {
-      name: "Nieuw wachtwoord aanvragen"
+      name: "Inloggen bij VeyoCast Control"
     })
   ).toBeVisible();
   await expect(forgotPasswordPage.getByLabel("E-mailadres")).toBeVisible();
   await expect(
-    forgotPasswordPage.getByRole("button", { name: "Herstelmail aanvragen" })
+    forgotPasswordPage.getByRole("button", { name: "Doorgaan" })
   ).toBeVisible();
+  await expect(forgotPasswordPage.locator('input[type="password"]')).toHaveCount(0);
+  await forgotPasswordPage.goto("/auth/reset-password");
+  await expect(forgotPasswordPage).toHaveURL(/\/login\?fout=herstel$/);
+  await expect(forgotPasswordPage.getByLabel("E-mailadres")).toBeVisible();
+  await expect(forgotPasswordPage.locator('input[type="password"]')).toHaveCount(0);
   await forgotPasswordPage.close();
 
   const invitePage = await context.newPage();
