@@ -5,6 +5,14 @@ import { URL } from "node:url";
 
 export const productionCredentialsPath = "/srv/apps/veyocast/production/.env.supabase";
 
+export function restrictDeploymentCredentials(environment, scope = "all") {
+  if (scope === "all") return environment;
+  if (scope !== "sql") throw new Error("DEPLOYMENT_CONFIG_ARGUMENTS_INVALID");
+  const restricted = { ...environment };
+  delete restricted.SUPABASE_SERVICE_ROLE_KEY;
+  return restricted;
+}
+
 const privateNames = new Set([
   "DATABASE_URL", "SUPABASE_DB_URL", "SUPABASE_SERVICE_ROLE_KEY",
   "SENDGRID_FROM_EMAIL", "VEYOCAST_INQUIRY_EMAIL", "RETENTION_ENFORCEMENT_ENABLED"

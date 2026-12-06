@@ -11,6 +11,7 @@ import {
   githubSecretMaskCommands,
   productionDeploymentEnvironment,
   readProductionCredentials,
+  restrictDeploymentCredentials,
   validSupabaseKey
 } from "./deployment-config.mjs";
 
@@ -29,6 +30,16 @@ const credentials = {
   SUPABASE_SERVICE_ROLE_KEY: serverKey
 };
 const temporaryDirectories = [];
+
+test("SQL-only diagnostics retain their DSN but never receive the server API key", () => {
+  const original = { ...credentials };
+  const restricted = restrictDeploymentCredentials(original, "sql");
+  assert.equal(restricted.SUPABASE_DB_URL, credentials.SUPABASE_DB_URL);
+  assert.equal(restricted.SUPABASE_SERVICE_ROLE_KEY, undefined);
+  assert.equal(original.SUPABASE_SERVICE_ROLE_KEY, serverKey);
+  assert.equal(restrictDeploymentCredentials(original, "all"), original);
+  assert.throws(() => restrictDeploymentCredentials(original, "unknown"), { message: "DEPLOYMENT_CONFIG_ARGUMENTS_INVALID" });
+});
 
 afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
@@ -172,6 +183,16 @@ test("staging wrapper preserves legacy settings, child arguments and exit status
   { env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: "staging-original" }, encoding: "utf8" });
   assert.equal(result.status, 37);
   assert.equal(result.stdout, "staging-original:argument with spaces");
+  assert.equal(result.stderr, "");
+});
+
+test("the workflow wrapper passes literal stdin to the child shell with the original environment and failure status", () => {
+  const result = spawnSync(process.execPath, ["scripts/with-deployment-config.mjs", "staging", "--", "bash", "-Eeuo", "pipefail"], {
+    input: 'printf "%s" "$NEXT_PUBLIC_SUPABASE_URL"; exit 31\n',
+    env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: "staging-stdin-original" }, encoding: "utf8"
+  });
+  assert.equal(result.status, 31);
+  assert.equal(result.stdout, "staging-stdin-original");
   assert.equal(result.stderr, "");
 });
 

@@ -65,15 +65,16 @@ jobs:
       - name: Inspect fixed read-only publication plan and runtime statistics
         if: ${{ always() && steps.install_client.outcome == 'success' && (inputs.quiesce_worker || !cancelled()) }}
         run: |
-          node scripts/with-deployment-config.mjs "$TARGET_ENVIRONMENT" -- bash -Eeuo pipefail -c '
+          node scripts/with-deployment-config.mjs "$TARGET_ENVIRONMENT" -- bash -Eeuo pipefail <<'PROBE_COMMAND'
           case "$QUIESCE_WORKER" in
             true) exec bash scripts/probe-with-quiesced-worker.sh publication "$TARGET_ENVIRONMENT" "$EXPECTED_RUNTIME_SHA" "$TENANT_ID" ;;
             false) exec node scripts/probe-publication-runtime.mjs "$TARGET_ENVIRONMENT" "$EXPECTED_RUNTIME_SHA" "$TENANT_ID" ;;
-            *) echo "PROBE_SCOPE_INVALID" >&2; exit 64 ;;
+            *) echo 'PROBE_SCOPE_INVALID' >&2; exit 64 ;;
           esac
-          '
+          PROBE_COMMAND
         env:
           TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
+          VEYOCAST_CREDENTIAL_SCOPE: sql
           EXPECTED_RUNTIME_SHA: ${{ inputs.expected_runtime_sha }}
           TENANT_ID: ${{ inputs.tenant_id }}
           QUIESCE_WORKER: ${{ inputs.quiesce_worker }}

@@ -1,5 +1,27 @@
 # VeyoCast Task Ledger
 
+S319 kandidaatvervolg — Echte SQL-login en gepinde CLI-historie/dry-run groen;
+privébackup gemaakt en archief gecontroleerd, geen terugzetclaim. Eén legitiem
+voorbereide Auth-identiteit en exact één platform_owner, bootstrap herhaalbaar
+en verkeerde identiteit geweigerd; nul tenants, geen uitnodiging/sessie/cutover.
+Auth-redirect blijkt nog localhost; URL-/SMTP-configuratie bij gebruiker uitgevraagd.
+Staging gelezen: gezond, 227 migraties en209/209 RLS. Workflowheredoc/SQL-scope
+hersteld met volledige normale workflowvalidatie groen. Player-metadatarefresh
+vervangt objectidentiteit en verloor een ingeplande itemovergang: echte REDtrace
+en deterministische REDunit, daarna12/12, volledige Player767units/lint/types/
+productiebuild,40herhalingen,18offline/watchdog/refresh en6browser/static-LG groen.
+Oorspronkelijke watchdogtest bytegelijk; geen deadlines/asserties afgezwakt.
+58config,322gecombineerdeinfra,32DataAPI en complete VPS-scriptketen groen.
+Nieuwe exacte-head-CI en normale same-SHA-uitrol blijven vereist.
+
+S319 vervolg 6 december — Private VPS-configuratie heeft deploy:deploy/0600;
+moderne serversleutel en echte PostgreSQL-login werken. 227 migraties, 209
+publieke tabellen en nog nul Auth-gebruikers/tenants bevestigd. Geen cutover.
+De normale CI vond een nieuwe workflow-ShellCheck-/validatorincompatibiliteit
+en een bestaande Player-watchdogherstelrace. Gerichte workflowherstelproeven
+58/58 groen; volledige finale gates blijven verplicht. Gebruiker autoriseert
+gerichte Player-/fixtureanalyse en herstel zonder versoepelde controles.
+
 S319 — In uitvoering: nieuw leeg Supabase-project `sosqozwakqvxhxgtombb` onder
 Duindorpdoet aangemaakt na expliciete kosten- en leegstarttoestemming. Canonieke
 main-SHA `7cfbc5a538480532712a85befc52da5bbc914286`; geen oude data geïmporteerd,

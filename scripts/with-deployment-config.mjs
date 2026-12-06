@@ -4,7 +4,8 @@ import process from "node:process";
 import {
   githubSecretMaskCommands,
   productionDeploymentEnvironment,
-  readProductionCredentials
+  readProductionCredentials,
+  restrictDeploymentCredentials
 } from "./deployment-config.mjs";
 
 try {
@@ -12,11 +13,12 @@ try {
   if (!["staging", "production"].includes(target) || separator !== "--" || !command) {
     throw new Error("DEPLOYMENT_CONFIG_ARGUMENTS_INVALID");
   }
-  const environment = target === "production"
+  const resolvedEnvironment = target === "production"
     ? productionDeploymentEnvironment(process.env, readProductionCredentials())
     : process.env;
+  const environment = restrictDeploymentCredentials(resolvedEnvironment, process.env.VEYOCAST_CREDENTIAL_SCOPE ?? "all");
   if (target === "production" && process.env.GITHUB_ACTIONS === "true") {
-    process.stdout.write(githubSecretMaskCommands(environment));
+    process.stdout.write(githubSecretMaskCommands(resolvedEnvironment));
   }
   const child = spawn(command, arguments_, { env: environment, stdio: "inherit" });
   const interrupt = () => child.kill("SIGINT");

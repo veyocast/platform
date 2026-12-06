@@ -65,13 +65,13 @@ jobs:
       - name: Check scoped SQL and Data API separately
         if: ${{ always() && steps.install_client.outcome == 'success' && (inputs.quiesce_worker || !cancelled()) }}
         run: |
-          node scripts/with-deployment-config.mjs "$TARGET_ENVIRONMENT" -- bash -Eeuo pipefail -c '
+          node scripts/with-deployment-config.mjs "$TARGET_ENVIRONMENT" -- bash -Eeuo pipefail <<'PROBE_COMMAND'
           case "$QUIESCE_WORKER" in
             true) exec bash scripts/probe-with-quiesced-worker.sh runtime "$TARGET_ENVIRONMENT" "$EXPECTED_RUNTIME_SHA" "$TENANT_ID" ;;
             false) exec node scripts/probe-runtime-database.mjs "$TARGET_ENVIRONMENT" "$EXPECTED_RUNTIME_SHA" "$TENANT_ID" ;;
-            *) echo "PROBE_SCOPE_INVALID" >&2; exit 64 ;;
+            *) echo 'PROBE_SCOPE_INVALID' >&2; exit 64 ;;
           esac
-          '
+          PROBE_COMMAND
         env:
           TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
           EXPECTED_RUNTIME_SHA: ${{ inputs.expected_runtime_sha }}

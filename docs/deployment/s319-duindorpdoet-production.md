@@ -127,7 +127,7 @@ wachtwoord van dit nieuwe lege project in Supabase. Geen geheim in de chat.
 
 ### Controles en resterende gates
 
-De nieuwe configuratie-/provisioningproeven zijn 56/56 groen, inclusief moderne
+De nieuwe configuratie-/provisioningproeven zijn nu 58/58 groen, inclusief moderne
 en legacy sleutels, verwisselde rechten, verkeerde origins/projecten, TLS,
 bestandsrechten, symlinks/hardlinks, dubbele writes, stagingcompatibiliteit en
 echte SIGINT/SIGTERM-doorgifte met herstel vóór afsluiten.
@@ -152,12 +152,85 @@ Broncommit `0b7ada377a93c00c8505fc02a87faa9e2bd08b25` staat in draft-PR
 Sites reference gates zijn daadwerkelijk gestart. Een aanvullende gerichte
 logmaskeringscommit volgt dezelfde CI; dit is geen groen finale-CI-bewijs.
 
-De gebruiker heeft het adres voor de eerste echte platformbeheerder opgegeven,
-maar er is nog geen Auth-account of platformrol aangemaakt. Daarvoor worden
-eerst de servercredentials, Auth-origin/redirects, e-mailvoorziening en SQL-login
-geverifieerd. Staging staat eveneens nog op het oude inactieve project en moet
-vóór same-SHA-promotie aantoonbaar gezond zijn. Productie is niet omgeschakeld;
-geen applicatie-uitrol of succesvolle login wordt vooruit geclaimd.
+### Vervolg op 6 december
+
+De ingevoerde private configuratie is daadwerkelijk gecontroleerd: eigenaar
+deploy, mode 0600, moderne secret key met werkende Auth Admin-aanroep en echte
+TLS-PostgreSQL-login. De gepinde Supabase CLI 2.109.1 bevestigt alle 227
+overeenkomende lokale/remote migraties; `db push --dry-run` meldt geen nieuwe
+migraties. Staging is inmiddels ACTIVE_HEALTHY en heeft eveneens 227 migraties
+en 209/209 publieke tabellen met RLS. De Control-healthroutes van beide bestaande
+omgevingen geven 200; dit bewijst nog geen werkende nieuwe-productielogin.
+
+Via de officiële Auth Admin-API is uitsluitend het opgegeven beheeraccount
+voorbereid. Het e-mailadres is nog niet bevestigd; er is geen uitnodiging
+verstuurd en geen sessie aangemaakt. De gerichte operatortransactie
+`scripts/migrations/s319-bootstrap-owner.sql` kent exact deze identiteit de
+eerste platform_owner toe. Herhaling geeft hetzelfde resultaat, geen tweede
+eigenaar; een verkeerde identiteit wordt vóór mutatie geweigerd. Actueel:
+één Auth-gebruiker, één platform_owner, nul tenants. Anonieme echte REST-aanroepen
+zien geen profielen, platformmemberships of tenants.
+
+Een PostgreSQL 17 custom-formatbackup van public, private, auth, storage en de
+migratiehistorie staat privé op de VPS als `database-before-owner-role.dump`.
+De archiefstructuur is met `pg_restore --list` gecontroleerd; een volledige
+terugzetproef is nog niet uitgevoerd. Dit is geen backup van Supabase-platform-
+of Auth-providerinstellingen. Tokens en de tijdelijke voorbereide uitnodiging
+blijven uitsluitend in mode-0600-bestanden op de VPS.
+
+De echte uitnodigingscontrole toont nog `http://localhost:3000` als toegestane
+redirect. Daarom blijft cutover geblokkeerd totdat Site URL, productie-
+redirectallowlist en SMTP zijn ingericht en opnieuw gecontroleerd. De gebruiker
+is gevraagd dit in de nieuwe Supabase Auth-instellingen te bevestigen.
+Geen uitnodigings-URL wordt in chat of logs gedeeld. Na gereedmelding wordt een
+nieuwe uitnodiging voorbereid voor de correcte Control-origin; de oude wordt
+niet gebruikt. Productie is niet omgeschakeld.
+
+### Gerichte CI- en Player-reparatie
+
+De normale PR-CI op `5c195d3` faalde daadwerkelijk op twee oorzaken. ShellCheck
+herkende de geneste gequote Bash-body na de configuratiewrapper niet; bovendien
+verwachtte de bestaande diagnosevalidator nog het oude directe SQL-secretpad.
+De vaste dispatch gebruikt nu een letterlijke heredoc. De validator controleert
+exact die wrapper, de oorspronkelijke vaste branches, publieke variabelen en
+alle bestaande arming-/annulerings-/quiescencegrenzen. De publicatiediagnose
+krijgt uitsluitend de SQL-credential, niet de server-API-key.
+
+De ongewijzigde Player-watchdogtest reproduceerde daarnaast een echte race.
+Een gewone metadata-/toegangsrefresh vervangt het hydrated release-object, ook
+als publicatie en geverifieerde bytes gelijk blijven. Een eerder ingeplande
+itemovergang vergeleek alleen objectidentiteit en werd dan weggegooid. De trace
+toont een verwachte overgang 0→1 met `same: false`, zonder nieuw doel. De nieuwe
+vergelijking accepteert dezelfde geverifieerde resources en playbackidentiteit,
+maar weigert een gewijzigde positie, publicatiehash, tenant, device, scherm,
+doelrevisie, compositie, brongegevens of tijdelijk venster. Downloadverificatie,
+releaseactivering, deadlines en de oorspronkelijke watchdogasserties blijven
+ongewijzigd. De oorspronkelijke watchdogtest is bytegelijk aan main.
+
+Werkelijk uitgevoerde kandidaatcontroles:
+
+- Nieuwe positie-regressie eerst rood met de oorspronkelijke objectvergelijking;
+  daarna 12/12 groen. Volledige Player-lint en typecheck groen; 91 unitbestanden,
+  767 proeven groen. Productiebuild inclusief secret- en webOS6-bundelguards groen.
+- De twee oorspronkelijke decodeherstelgevallen samen 40/40 groen bij twintig
+  herhalingen, zonder retries of gewijzigde assertiongrenzen.
+- Alle 18 oorspronkelijke watchdog-, periodieke-refresh- en offlineproeven groen
+  met de bestaande productie-serverconfiguratie; aanvullend zes browser/static-LG-
+  proeven voor vernieuwde toegang, reconnect en vertraagde oude responses groen.
+  Geen fysieke LG- of Android-hardwaretest.
+- 58 configuratie-/provisioningproeven; 322 gecombineerde infrastructuurproeven;
+  32 Data-API-proeven groen. De volledige VPS-validatiescriptketen slaagt
+  (304 plus acht proeven). De dunne lokale checkout hergebruikt geïnstalleerde
+  dependencies zonder automatische pnpm-herinstallatie; finale CI installeert
+  normaal met de lockfile.
+- Het volledige ongewijzigde workflowvalidatiescript, inclusief gepinde
+  actionlint-bronbuild, ShellCheck, alle workflows en beveiligingsvalidators,
+  slaagt op de VPS in een eigen bronkopie. Geen workflowgate overgeslagen.
+
+Eerdere rode traces blijven bewaard. Een eerste extra lokale browserrun gebruikte
+ten onrechte development-fixturetijden tegen een productiebuild en had daarnaast
+één Chromium-startcrash; de volledige juiste productierun is 18/18 groen.
+De normale finale exacte-head-PR-CI blijft verplicht vóór merge en uitrol.
 
 De bestaande dagelijkse retentionjob faalde op 4 december aantoonbaar met
 `ENOTFOUND` voor de oude productie-API. De hostrunner werkt dus wel; een

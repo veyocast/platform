@@ -22,6 +22,10 @@ Auth-configuratie en de normale releasecontroles bevestigd zijn.
 - Bestaande workflowlezers van productievariabelen, uitsluitend voor compatibele
   normalisatie; gates, stagingisolatie en same-SHA-promotie blijven verplicht.
 - Private kandidaatconfiguratie en migratiebewijs op de VeyoCast-VPS.
+- Expliciet aanvullend geautoriseerd: de bestaande Player-watchdogherstelrace
+  reproduceren en gericht in runtime of fixture herstellen. Alleen betrokken
+  Playerbestanden en regressieproeven; geen versoepeling van deadlines, asserts,
+  releaseverificatie of offlinegedrag.
 
 Historische migraties en dependencybestanden blijven bytegelijk. Eventuele
 bootstrapping via de geautoriseerde Supabase-koppeling moet de oorspronkelijke
