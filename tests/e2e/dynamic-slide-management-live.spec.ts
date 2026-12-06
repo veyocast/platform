@@ -1,3 +1,5 @@
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
+
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -73,10 +75,7 @@ test.describe("Datagedreven slidebeheer met echte tenantsessie", () => {
   });
 
   test.beforeEach(async ({ page }) => {
-    await page.goto("/login");
-    await page.getByLabel("E-mailadres").fill(fixtureEmail);
-    await page.getByLabel("Wachtwoord").fill("veyocast-local");
-    await page.getByRole("button", { name: "Doorgaan" }).click();
+    await loginWithLocalEmailOtp(page, fixtureEmail);
     await page.waitForURL(/\/context/);
     await page.getByRole("button", { name: "Open vereniging" }).click();
     await page.waitForURL(/\/dashboard$/);

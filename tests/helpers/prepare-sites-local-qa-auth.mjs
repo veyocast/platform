@@ -6,6 +6,7 @@ import { createHmac } from "node:crypto";
 import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { issueLocalEmailOtp } from "./local-email-otp.mjs";
 
 // This helper can only authenticate the dedicated, disposable QA identity.
 // It never reads production configuration and prints no keys, tokens or TOTP secret.
@@ -41,7 +42,8 @@ async function run() {
     global: { fetch(input, init) { const target = new URL(typeof input === "string" ? input : input.url ?? String(input)); assert(target.origin === api.origin, "LOCAL_QA_FETCH_ORIGIN_REQUIRED"); return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000) }); } },
     cookies: { getAll: () => [...cookies.values()], setAll: values => { for (const cookie of values) cookies.set(cookie.name, cookie); } }
   });
-  const signIn = await client.auth.signInWithPassword({ email: "sites-qa@veyocast.test", password: "veyocast-local" });
+  const token = await issueLocalEmailOtp("sites-qa@veyocast.test", api.origin, status.SERVICE_ROLE_KEY);
+  const signIn = await client.auth.verifyOtp({ email: "sites-qa@veyocast.test", token, type: "email" });
   assert(!signIn.error && signIn.data.user?.id === qaUser, "LOCAL_QA_SIGN_IN_FAILED");
   const enrollment = await client.auth.mfa.enroll({ factorType: "totp", friendlyName: `Sites disposable local QA ${Date.now()}` });
   assert(!enrollment.error && enrollment.data?.id && enrollment.data.totp?.secret, "LOCAL_QA_MFA_ENROLL_FAILED");

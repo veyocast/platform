@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { runControlLogin } from "./login-flow";
+import { runControlLogin, sendControlLoginCode } from "./login-flow";
 import { createControlSupabaseClient } from "../../lib/supabase/server";
 import { getControlLandingPath, getControlSession } from "../../lib/control-session";
 import { createRequestDeadline, controlSessionBodyLimitBytes } from "../../lib/supabase/request-deadline";
@@ -38,26 +38,30 @@ const user = {
   id: userId, aud: "authenticated", email: "fixture@example.invalid",
   app_metadata: { provider: "email" }, user_metadata: { display_name: "Fixture" }, factors: []
 };
-function session(expired = false, mfa = false) {
+function session(expired = false, mfa = false, method = "otp") {
   const exp = Math.floor(Date.now() / 1_000) + (expired ? -120 : 3_600);
-  const token = [Buffer.from('{"alg":"HS256"}').toString("base64url"), Buffer.from(JSON.stringify({ sub: userId, exp, aal: "aal1", amr: [] })).toString("base64url"), "fixture"].join(".");
+  const token = [Buffer.from('{"alg":"HS256"}').toString("base64url"), Buffer.from(JSON.stringify({ sub: userId, exp, aal: "aal1", amr: [{ method, timestamp: 1 }] })).toString("base64url"), "fixture"].join(".");
   return {
     access_token: token, refresh_token: "fixture-refresh", token_type: "bearer", expires_at: exp, expires_in: 3_600,
     user: { ...user, factors: mfa ? [{ id: "fixture-factor", factor_type: "totp", status: "verified" }] : [] }
   };
 }
 
-async function fixture(options: { held?: "roles" | "refresh" | "capabilities"; tokenStatus?: number; tokenFailure?: "transport" | "malformed" | "oversize"; roleError?: boolean; mfa?: boolean; members?: number; archived?: boolean } = {}) {
+async function fixture(options: { held?: "roles" | "refresh" | "capabilities"; tokenStatus?: number; tokenFailure?: "transport" | "malformed" | "oversize"; roleError?: boolean; mfa?: boolean; members?: number; archived?: boolean; method?: string; otpError?: string } = {}) {
   const sockets = new Set<Socket>();
   const requests: string[] = [];
+  const bodies: Record<string, unknown>[] = [];
   let onHeld!: () => void;
   let onClosed!: () => void;
   const held = new Promise<void>((resolve) => { onHeld = resolve; });
   const closed = new Promise<void>((resolve) => { onClosed = resolve; });
-  const authSession = session(false, options.mfa);
+  const authSession = session(false, options.mfa, options.method);
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://fixture.invalid");
     const path = url.pathname;
+    let body = "";
+    request.on("data", chunk => { body += String(chunk); });
+    request.on("end", () => { if (body) bodies.push(JSON.parse(body)); });
     requests.push(`${request.method} ${path}${path === "/auth/v1/token" ? url.search : ""}`);
     if (path === "/auth/v1/token" && options.tokenFailure) {
       if (options.tokenFailure === "transport") request.socket.destroy();
@@ -81,7 +85,10 @@ async function fixture(options: { held?: "roles" | "refresh" | "capabilities"; t
     }
     let data: unknown = [];
     let status = 200;
-    if (path === "/auth/v1/token") {
+    if (path === "/auth/v1/otp") {
+      status = options.otpError ? 400 : 200;
+      data = options.otpError ? { code: options.otpError, message: "PRIVATE_PROVIDER_ERROR" } : {};
+    } else if (path === "/auth/v1/token" || path === "/auth/v1/verify") {
       status = options.tokenStatus ?? 200;
       data = status === 200 ? authSession : status === 400
         ? { code: "invalid_credentials", message: "Invalid login credentials" }
@@ -114,7 +121,7 @@ async function fixture(options: { held?: "roles" | "refresh" | "capabilities"; t
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "fixture-anon-key");
   cookieState.values.set("veyocast-tenant-context", "fixture-club");
-  return { requests, held, closed, url };
+  return { requests, bodies, held, closed, url };
 }
 
 async function clientFor(budgetMs = 1_000) {
@@ -124,9 +131,33 @@ async function clientFor(budgetMs = 1_000) {
   if (!client) throw new Error("fixture client missing");
   return { client, deadline };
 }
-const credentials = { email: "fixture@example.invalid", password: "fixture-password" };
+const credentials = { email: "fixture@example.invalid", token: "012345" };
 
 describe("actual SSR Control login lifecycle", () => {
+  it("requests a code without creating an unknown account", async () => {
+    const native = await fixture();
+    const { client, deadline } = await clientFor();
+    expect(await sendControlLoginCode(client, credentials.email, deadline)).toBe(true);
+    expect(native.requests).toEqual(["POST /auth/v1/otp"]);
+    expect(native.bodies[0]).toMatchObject({ email: credentials.email, create_user: false });
+    expect(cookieState.values.has("sb-127-auth-token")).toBe(false);
+    expect(await client.auth.getSession()).toMatchObject({ data: { session: null }, error: null });
+  });
+
+  it("keeps unknown addresses neutral but surfaces provider failures", async () => {
+    for (const [otpError, expected] of [["otp_disabled", true], ["unexpected_failure", false]] as const) {
+      await fixture({ otpError });
+      const { client, deadline } = await clientFor();
+      expect(await sendControlLoginCode(client, credentials.email, deadline)).toBe(expected);
+    }
+  });
+
+  it("rejects an otherwise valid password session before loading capabilities", async () => {
+    const native = await fixture({ method: "password" });
+    const { client, deadline } = await clientFor();
+    expect(await runControlLogin(client, credentials, deadline)).toEqual({ kind: "unavailable" });
+    expect(native.requests.some(path => path.includes("capabilities"))).toBe(false);
+  });
   it("stops a held native role body after successful Auth and never returns a partial landing", async () => {
     const native = await fixture({ held: "roles" });
     const { client, deadline } = await clientFor(300);
@@ -134,7 +165,7 @@ describe("actual SSR Control login lifecycle", () => {
     await native.held;
     expect(await outcome).toEqual({ kind: "unavailable" });
     await native.closed;
-    expect(native.requests.filter((path) => path.includes("/auth/v1/token"))).toHaveLength(1);
+    expect(native.requests.filter((path) => path.includes("/auth/v1/verify"))).toHaveLength(1);
     expect(native.requests.some((path) => path.includes("/logout"))).toBe(false);
     expect(native.requests.some((path) => path.includes("capabilities"))).toBe(false);
   });
@@ -151,7 +182,7 @@ describe("actual SSR Control login lifecycle", () => {
     const native = await fixture({ tokenStatus: 400 });
     const { client, deadline } = await clientFor();
     expect(await runControlLogin(client, credentials, deadline)).toEqual({ kind: "invalid_credentials" });
-    expect(native.requests).toEqual(["POST /auth/v1/token?grant_type=password"]);
+    expect(native.requests).toEqual(["POST /auth/v1/verify"]);
   });
 
   it.each([
@@ -164,7 +195,9 @@ describe("actual SSR Control login lifecycle", () => {
     const { client, deadline } = await clientFor();
     expect(await runControlLogin(client, credentials, deadline)).toEqual({ kind: "success", path });
     expect(cookieState.writes.some((name) => name.startsWith("sb-"))).toBe(true);
-    expect(native.requests.filter((request) => request.includes("/auth/v1/token"))).toEqual(["POST /auth/v1/token?grant_type=password"]);
+    expect(native.requests.filter((request) => request.includes("/auth/v1/verify"))).toEqual(["POST /auth/v1/verify"]);
+    expect(native.bodies[0]).toEqual({ ...credentials, type: "email", gotrue_meta_security: {} });
+    expect(native.requests.some(request => request.includes("grant_type=password"))).toBe(false);
     expect(native.requests.filter((request) => request.includes("/auth/v1/user"))).toHaveLength(1);
   });
 
@@ -204,7 +237,7 @@ describe("actual SSR Control login lifecycle", () => {
     const recovered = await fixture();
     const second = await clientFor();
     expect(await runControlLogin(second.client, credentials, second.deadline)).toEqual({ kind: "success", path: "/dashboard" });
-    expect(recovered.requests.filter((path) => path.includes("/auth/v1/token"))).toHaveLength(1);
+    expect(recovered.requests.filter((path) => path.includes("/auth/v1/verify"))).toHaveLength(1);
   });
 
   it("bounds failed middleware refresh while forwarding the original expired cookies unchanged", async () => {
@@ -258,7 +291,7 @@ describe("actual SSR Control login lifecycle", () => {
     await fixture();
     const { client, deadline } = await clientFor();
     const redirectError = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/context;307;" });
-    vi.spyOn(client.auth, "signInWithPassword").mockRejectedValueOnce(redirectError);
+    vi.spyOn(client.auth, "verifyOtp").mockRejectedValueOnce(redirectError);
     await expect(runControlLogin(client, credentials, deadline)).rejects.toBe(redirectError);
     expect(getControlLandingPath).toBeTypeOf("function");
   });

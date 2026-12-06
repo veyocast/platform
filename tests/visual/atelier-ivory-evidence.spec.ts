@@ -1,3 +1,5 @@
+import { issueLocalEmailOtp } from "../helpers/local-email-otp.mjs";
+
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -95,10 +97,7 @@ async function authenticateAgainstLocalSupabase(context: BrowserContext) {
       }
     }
   });
-  const { error } = await supabase.auth.signInWithPassword({
-    email: "pilot-admin@veyocast.test",
-    password: "veyocast-local"
-  });
+  const { error } = await supabase.auth.verifyOtp({ email: "pilot-admin@veyocast.test", token: await issueLocalEmailOtp("pilot-admin@veyocast.test"), type: "email" });
   if (error) throw error;
 
   await context.addCookies([

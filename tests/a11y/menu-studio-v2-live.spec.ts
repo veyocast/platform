@@ -1,3 +1,5 @@
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
+
 import path from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
@@ -198,10 +200,7 @@ async function removeProduct(page: Page, name: string) {
 }
 
 async function authenticate(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test");
-  await page.getByLabel("Wachtwoord").fill("veyocast-local");
-  await page.getByRole("button", { name: "Doorgaan" }).click();
+  await loginWithLocalEmailOtp(page, "pilot-admin@veyocast.test");
   await expect(page).toHaveURL(/\/(?:context|dashboard)(?:\?|$)/, { timeout: 20_000 });
   if (/\/context(?:\?|$)/.test(page.url())) {
     await page.getByRole("button", { name: "Open vereniging" }).click();

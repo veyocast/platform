@@ -119,7 +119,7 @@ beforeEach(() => {
     rpc: mocks.rpc,
     auth: {
       getUser: async () => ({ data: { user: authenticated ? { id: userId, email: "volunteer@example.test", user_metadata: {} } : null }, error: null }),
-      mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal2", nextLevel: "aal2" }, error: null }) }
+      mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal2", nextLevel: "aal2", currentAuthenticationMethods: [{ method: "otp" }, { method: "totp" }] }, error: null }) }
     }
   });
 });

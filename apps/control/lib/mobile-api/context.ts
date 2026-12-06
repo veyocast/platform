@@ -3,6 +3,7 @@ import "server-only";
 import {
   capabilities,
   getCapabilitiesForRoles,
+  hasEmailOtpAuthentication,
   type Capability
 } from "@veyocast/auth";
 import type { PlatformRole, TenantRole, TenantStatus } from "@veyocast/domain";
@@ -149,6 +150,10 @@ export async function getMobileRequestContext(
       "Controleer je verbinding en probeer het opnieuw.",
       requestId
     );
+  }
+
+  if (!hasEmailOtpAuthentication(assuranceResult.data?.currentAuthenticationMethods)) {
+    throw new MobileApiContextError(401, "UNAUTHENTICATED", "Log opnieuw in met een e-mailcode van 6 cijfers.", "Vraag een nieuwe code aan in VeyoCast Control.", requestId);
   }
 
   const platformRoles = (platformResult.data ?? []).map(

@@ -4,6 +4,7 @@ import {
   capabilities,
   getCapabilitiesForRoles,
   hasCapability,
+  hasEmailOtpAuthentication,
   requireCapability,
   type Capability
 } from "@veyocast/auth";
@@ -143,6 +144,8 @@ async function resolveLiveControlSession(
     });
     throw new Error("De rollen voor deze sessie konden niet worden geladen.");
   }
+
+  if (!hasEmailOtpAuthentication(assuranceResult.data?.currentAuthenticationMethods)) return null;
 
   const memberships = (tenantResult.data ?? []) as unknown as TenantMembershipRow[];
   const customRoleIds = [

@@ -1,5 +1,10 @@
 # VeyoCast MVP Plan
 
+S320 vervangt menselijke wachtwoordlogin door zescijferige Supabase e-mailcodes.
+Registratie, uitnodigingen, native Control en serverautorisatie volgen dezelfde
+regel; tenantrechten en beheerders-MFA blijven intact. Ownership en gates staan
+in prompts/sprints/S320-email-otp-only.md. Productiecutover blijft gecontroleerd.
+
 S319 bouwt de expliciet goedgekeurde lege productie onder Duindorpdoet op.
 De vier publieke productie-instellingen vervangen geen private servercredentials.
 Oude projecten, staging en gedeelde lokale gegevens blijven intact; cutover volgt

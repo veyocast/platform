@@ -4,6 +4,8 @@ import { join } from "node:path";
 import process from "node:process";
 import { setTimeout } from "node:timers";
 import { URL } from "node:url";
+import { issueLocalEmailOtp } from "../tests/helpers/local-email-otp.mjs";
+import { verifyEmailOtpAuth } from "./verify-email-otp-auth.mjs";
 
 // This gate owns the disposable Supabase stack from database-rls-gates.yml.
 // Only the CLI's local credentials enter child-process memory; never print them.
@@ -20,9 +22,11 @@ if (api.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(api.hostnam
 }
 // PostgREST's local JWKS cache may outlive a database reset. Verify the actual
 // seeded session can read roles before launching browsers; never bypass auth.
-const login = await globalThis.fetch(new URL("/auth/v1/token?grant_type=password", api), {
+await verifyEmailOtpAuth({ apiUrl: api.origin, publicKey: status.ANON_KEY, secret: status.SERVICE_ROLE_KEY });
+const token = await issueLocalEmailOtp("pilot-admin@veyocast.test", api.origin, status.SERVICE_ROLE_KEY);
+const login = await globalThis.fetch(new URL("/auth/v1/verify", api), {
   method: "POST", headers: { apikey: status.ANON_KEY, "content-type": "application/json" },
-  body: JSON.stringify({ email: "pilot-admin@veyocast.test", password: "veyocast-local" }),
+  body: JSON.stringify({ email: "pilot-admin@veyocast.test", token, type: "email" }),
   signal: globalThis.AbortSignal.timeout(10_000)
 });
 if (!login.ok) throw new Error("Disposable publisher authentication is not ready.");

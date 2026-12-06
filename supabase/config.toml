@@ -46,18 +46,28 @@ enable_signup = true
 enable_confirmations = true
 double_confirm_changes = true
 max_frequency = "1m"
+otp_length = 6
+otp_expiry = 600
+
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/auth_hooks/email_otp_only_v1"
+
+[auth.email.template.magic_link]
+subject = "Je VeyoCast-inlogcode"
+content_path = "./supabase/templates/email-code.html"
 
 [auth.email.template.invite]
 subject = "Je bent uitgenodigd voor VeyoCast"
 content_path = "./supabase/templates/invite.html"
 
 [auth.email.template.recovery]
-subject = "Herstel je VeyoCast-wachtwoord"
+subject = "Inloggen bij VeyoCast"
 content_path = "./supabase/templates/recovery.html"
 
 [auth.email.template.confirmation]
-subject = "Bevestig je VeyoCast-account"
-content_path = "./supabase/templates/confirmation.html"
+subject = "Je VeyoCast-inlogcode"
+content_path = "./supabase/templates/email-code.html"
 
 [auth.mfa]
 max_enrolled_factors = 10

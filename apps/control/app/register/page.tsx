@@ -26,8 +26,8 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
         </p>
         {status === "bevestigen" ? (
           <div className="notice notice--success" role="status">
-            Controleer je inbox en spammap. De bevestigingslink opent je
-            persoonlijke onboarding; we tonen bewust niet of een adres al bestond.
+            Controleer je inbox en spammap. Log in met de code van 6 cijfers
+            om je persoonlijke onboarding te openen.
           </div>
         ) : null}
         {fout ? (
@@ -45,15 +45,6 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
             <div className="field">
               <label htmlFor="registrationEmail">Zakelijk e-mailadres</label>
               <input autoComplete="email" id="registrationEmail" maxLength={320} name="email" required type="email" />
-            </div>
-            <div className="field">
-              <label htmlFor="registrationPassword">Wachtwoord</label>
-              <input autoComplete="new-password" id="registrationPassword" maxLength={128} minLength={12} name="password" required type="password" />
-              <p>Minimaal 12 tekens. Gebruik een uniek wachtwoord.</p>
-            </div>
-            <div className="field">
-              <label htmlFor="passwordConfirmation">Herhaal wachtwoord</label>
-              <input autoComplete="new-password" id="passwordConfirmation" maxLength={128} minLength={12} name="passwordConfirmation" required type="password" />
             </div>
             <label className="auth-consent">
               <input name="accepted" required type="checkbox" value="yes" />
@@ -75,7 +66,7 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
 
 const registrationErrors: Record<string, string> = {
   configuratie: "Registratie is tijdelijk niet beschikbaar. Probeer later opnieuw.",
-  gegevens: "Controleer je naam, e-mailadres, wachtwoorden en akkoord en probeer opnieuw.",
+  gegevens: "Controleer je naam, e-mailadres en akkoord en probeer opnieuw.",
   opstelling: "De bewaarde locatie-opstelling is ongeldig of verlopen. Je kunt wel zonder opstelling registreren.",
   registratie: "De aanvraag kon niet veilig worden verwerkt. Probeer later opnieuw of log in als je al een account hebt."
 };

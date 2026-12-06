@@ -8,37 +8,58 @@ import {
   TextField,
   mobileSpacing
 } from "@veyocast/mobile-design-system";
-import { Redirect, useRouter } from "expo-router";
-import { LockKeyhole, LogIn, Mail } from "lucide-react-native";
-import { useState } from "react";
+import { Redirect } from "expo-router";
+import { KeyRound, LogIn, Mail } from "lucide-react-native";
+import { useEffect, useRef, useState } from "react";
+import { emailOtpResendSeconds, normalizeEmailOtp, normalizeLoginEmail } from "@veyocast/auth/email-otp";
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
 
 import { useAuth } from "../../src/auth/auth-provider";
 import { BrandMark } from "../../src/components/brand-mark";
 
 export default function LoginScreen() {
-  const router = useRouter();
-  const { signIn, session, sessionError } = useAuth();
+  const { signIn, requestCode, session, sessionError } = useAuth();
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [token, setToken] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [resendAt, setResendAt] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const submitting = useRef(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function submit() {
-    if (!email.trim() || !password) {
-      setError("Vul je e-mailadres en wachtwoord in.");
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const remaining = Math.max(0, Math.ceil((resendAt - now) / 1000));
+
+  async function submit(resend = false) {
+    if (submitting.current) return;
+    if (!normalizeLoginEmail(email) || (codeSent && !resend && !normalizeEmailOtp(token))) {
+      setError("Vul een geldig e-mailadres en een code van precies 6 cijfers in.");
       return;
     }
+    submitting.current = true;
     setLoading(true);
     setError(null);
     try {
-      await signIn(email, password);
+      if (!codeSent || resend) {
+        if (resendAt > Date.now()) return;
+        await requestCode(email);
+        setCodeSent(true);
+        setToken("");
+        setResendAt(Date.now() + emailOtpResendSeconds * 1000);
+      } else {
+        await signIn(email, token);
+      }
     } catch {
       setError(
-        "Inloggen is niet gelukt. Controleer je gegevens, MFA-status en verbinding."
+        "De code kon niet worden aangevraagd of gecontroleerd. Controleer je code en verbinding of vraag na even wachten een nieuwe code aan."
       );
     } finally {
       setLoading(false);
+      submitting.current = false;
     }
   }
 
@@ -65,7 +86,7 @@ export default function LoginScreen() {
                 Welkom terug
               </AppText>
               <AppText muted>
-                Gebruik hetzelfde account als in VeyoCast Control.
+                Gebruik een eenmalige e-mailcode van 6 cijfers. Je hebt geen wachtwoord nodig.
               </AppText>
             </View>
             {sessionError || error ? (
@@ -84,31 +105,42 @@ export default function LoginScreen() {
               onChangeText={setEmail}
               returnKeyType="next"
               value={email}
+              editable={!codeSent && !loading}
             />
+            {codeSent ? <>
+            <AppText muted>Als dit adres toegang heeft, is een code verstuurd. Controleer ook je spammap.</AppText>
             <TextField
               autoCapitalize="none"
-              autoComplete="current-password"
-              label="Wachtwoord"
-              leading={<LockKeyhole color="#6C6861" size={20} />}
-              onChangeText={setPassword}
+              autoComplete="one-time-code"
+              textContentType="oneTimeCode"
+              keyboardType="number-pad"
+              maxLength={6}
+              label="E-mailcode van 6 cijfers"
+              leading={<KeyRound color="#6C6861" size={20} />}
+              onChangeText={setToken}
               onSubmitEditing={() => void submit()}
               returnKeyType="done"
-              secureTextEntry
-              value={password}
-            />
+              editable={!loading}
+              value={token}
+            /></> : null}
             <Button
               icon={<LogIn color="#0A0A0A" size={20} />}
               loading={loading}
               onPress={() => void submit()}
             >
-              Inloggen
+              {codeSent ? "Inloggen met code" : "Inlogcode ontvangen"}
+            </Button>
+            {codeSent ? <>
+            <Button disabled={loading || remaining > 0} onPress={() => void submit(true)} variant="ghost">
+              {remaining > 0 ? `Nieuwe code aanvragen (${remaining} s)` : "Nieuwe code aanvragen"}
             </Button>
             <Button
-              onPress={() => router.push("/(auth)/forgot-password")}
+              disabled={loading}
+              onPress={() => { setCodeSent(false); setToken(""); setError(null); }}
               variant="ghost"
             >
-              Wachtwoord vergeten
-            </Button>
+              Ander e-mailadres gebruiken
+            </Button></> : null}
           </SurfaceCard>
         </ScreenScrollView>
       </KeyboardAvoidingView>
