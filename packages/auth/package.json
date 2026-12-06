@@ -8,6 +8,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./email-otp": {
+      "types": "./src/email-otp.ts",
+      "default": "./src/email-otp.ts"
+    },
     "./setup-intent": {
       "types": "./src/setup-intent.ts",
       "default": "./src/setup-intent.ts"

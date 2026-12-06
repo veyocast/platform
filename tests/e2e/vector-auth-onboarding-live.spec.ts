@@ -10,7 +10,6 @@ test.describe("Vector v2 live account and onboarding journey", () => {
   test("confirmed signup claims one tenant and reaches real source setup", async ({ page, request }) => {
     const unique = `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
     const email = `vector-${unique}@veyocast.test`;
-    const password = `VeyoCast-${unique}-safe`;
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/register");
@@ -18,11 +17,8 @@ test.describe("Vector v2 live account and onboarding journey", () => {
     await expect(page.getByText("14 dagen gratis", { exact: false })).toBeVisible();
     await page.getByLabel("Jouw naam").fill("Vector Testbeheerder");
     await page.getByLabel("Zakelijk e-mailadres").fill(email);
-    await page.getByLabel("Wachtwoord", { exact: true }).fill(password);
-    await page.getByLabel("Herhaal wachtwoord").fill(password);
     await page.getByRole("checkbox").check();
-    await expect(page.getByLabel("Wachtwoord", { exact: true })).toHaveValue(password);
-    await expect(page.getByLabel("Herhaal wachtwoord")).toHaveValue(password);
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
     const invalidFields = await page.locator("form").evaluate((form) =>
       Array.from((form as HTMLFormElement).elements)
         .filter((element) => element instanceof HTMLInputElement && !element.checkValidity())
@@ -33,10 +29,9 @@ test.describe("Vector v2 live account and onboarding journey", () => {
     );
     expect(invalidFields).toEqual([]);
     await page.getByRole("button", { name: "Account aanmaken" }).click();
-    await expect(page.getByText("Controleer je inbox", { exact: false })).toBeVisible();
-
-    const confirmationUrl = new URL(await waitForConfirmationUrl(request, email));
-    await page.goto(`${confirmationUrl.pathname}${confirmationUrl.search}`);
+    await expect(page.getByLabel("E-mailcode van 6 cijfers")).toBeVisible();
+    await page.getByLabel("E-mailcode van 6 cijfers").fill(await waitForEmailCode(request, email));
+    await page.getByRole("button", { name: "Inloggen met code", exact: true }).click();
     await expect(page).toHaveURL(/\/onboarding/);
     await expect(page.getByRole("heading", { name: "Welkom bij VeyoCast" })).toBeVisible();
     await expect(page.getByText("Organisatie", { exact: true }).first()).toBeVisible();
@@ -70,7 +65,7 @@ test.describe("Vector v2 live account and onboarding journey", () => {
   });
 });
 
-async function waitForConfirmationUrl(request: APIRequestContext, email: string) {
+async function waitForEmailCode(request: APIRequestContext, email: string) {
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     const listResponse = await request.get(`${mailpitUrl}/api/v1/messages`);
@@ -85,17 +80,15 @@ async function waitForConfirmationUrl(request: APIRequestContext, email: string)
         if (detailResponse.ok()) {
           const strings = collectStrings(await detailResponse.json());
           for (const value of strings) {
-            const match = value.replaceAll("&amp;", "&").match(
-              /https?:\/\/[^\s"'<>]+(?:token_hash|auth\/v1\/verify)[^\s"'<>]*/
-            );
-            if (match) return match[0];
+            const match = value.match(/(?:>|\s)([0-9]{6})(?:<|\s)/);
+            if (match) return match[1];
           }
         }
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error(`No confirmation email was captured for ${email}`);
+  throw new Error(`No six-digit code email was captured for ${email}`);
 }
 
 function collectStrings(value: unknown): string[] {

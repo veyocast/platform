@@ -22,27 +22,22 @@ describe("Vector onboarding contract", () => {
     ).toEqual(["rss", "sportlink"]);
   });
 
-  it("requires matching long passwords and explicit acceptance", () => {
+  it("accepts passwordless registration only with explicit acceptance", () => {
     expect(
       validateRegistrationInput({
         accepted: true,
         displayName: "Nora Beheerder",
-        email: " NORA@EXAMPLE.NL ",
-        password: "correct-horse-battery",
-        passwordConfirmation: "correct-horse-battery"
+        email: " NORA@EXAMPLE.NL "
       })
     ).toEqual({
       displayName: "Nora Beheerder",
-      email: "nora@example.nl",
-      password: "correct-horse-battery"
+      email: "nora@example.nl"
     });
     expect(
       validateRegistrationInput({
         accepted: false,
         displayName: "Nora",
-        email: "nora@example.nl",
-        password: "correct-horse-battery",
-        passwordConfirmation: "correct-horse-battery"
+        email: "nora@example.nl"
       })
     ).toBeNull();
   });

@@ -228,8 +228,10 @@ test("supports the public login and auth callback routes", async ({ page }) => {
   expect(invalidConfirmation.status()).toBe(307);
   const confirmationRedirect = new URL(invalidConfirmation.headers().location);
   expect(`${confirmationRedirect.pathname}${confirmationRedirect.search}`).toBe(
-    "/login?fout=inloggen"
+    "/login?reden=sessie"
   );
+  expect(invalidConfirmation.headers()["cache-control"]).toBe("no-store");
+  expect(invalidConfirmation.headers()["referrer-policy"]).toBe("no-referrer");
 });
 
 test("preserves the fixed Sync sidebar across reload and legacy collapse preferences", async ({

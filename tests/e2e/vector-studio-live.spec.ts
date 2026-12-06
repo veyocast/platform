@@ -1,3 +1,5 @@
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
+
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
@@ -11,10 +13,7 @@ test.describe("Vector v2 live Studio journeys", () => {
     page
   }) => {
     await page.setViewportSize({ height: 900, width: 1440 });
-    await page.goto("/login");
-    await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test");
-    await page.getByLabel("Wachtwoord").fill("veyocast-local");
-    await page.getByRole("button", { name: "Doorgaan" }).click();
+    await loginWithLocalEmailOtp(page, "pilot-admin@veyocast.test");
     await page.waitForURL(/\/context/, { timeout: 15_000 });
     await page.getByRole("button", { name: "Open vereniging" }).click();
     await page.waitForURL(/\/dashboard$/);
@@ -52,10 +51,7 @@ test.describe("Vector v2 live Studio journeys", () => {
   });
 
   test("persists a real news slide from the final review step", async ({ page }) => {
-    await page.goto("/login");
-    await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test");
-    await page.getByLabel("Wachtwoord").fill("veyocast-local");
-    await page.getByRole("button", { name: "Doorgaan" }).click();
+    await loginWithLocalEmailOtp(page, "pilot-admin@veyocast.test");
     await page.waitForURL(/\/context/, { timeout: 15_000 });
     await page.getByRole("button", { name: "Open vereniging" }).click();
     await page.waitForURL(/\/dashboard$/);

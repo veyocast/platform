@@ -10,6 +10,7 @@ import {
 import { getControlRuntimeMode } from "../../lib/supabase/config";
 import { createControlSupabaseClient } from "../../lib/supabase/server";
 import { completeInvitation } from "./actions";
+import { getControlSession } from "../../lib/control-session";
 
 type AcceptInvitePageProps = {
   searchParams: Promise<{ fout?: string; type?: string }>;
@@ -27,6 +28,7 @@ export default async function AcceptInvitePage({
     ? await supabase.auth.getUser()
     : { data: { user: null } };
   const cookieStore = await cookies();
+  const session = supabase ? await getControlSession(supabase) : null;
   const invitationContext = parseInvitationContext(
     cookieStore.get(invitationContextCookieName)?.value
   );
@@ -52,11 +54,11 @@ export default async function AcceptInvitePage({
             Uitnodiging afronden
           </h1>
         </div>
-        {data.user && (invitationPreview || isAccountInvitation) ? (
+        {session && data.user && (invitationPreview || isAccountInvitation) ? (
           <>
             <p className="auth-copy">
               {invitationPreview ? (
-                <>Je accepteert toegang tot <strong>{invitationPreview.tenant_name}</strong> als {roleLabel(invitationPreview.invitation_role)}. Kies een uniek wachtwoord; de rol wordt daarna één keer server-side toegewezen.</>
+                <>Je accepteert toegang tot <strong>{invitationPreview.tenant_name}</strong> als {roleLabel(invitationPreview.invitation_role)}. Je e-mailadres is met een code gecontroleerd; de rol wordt daarna één keer server-side toegewezen.</>
               ) : (
                 <>Je rondt een persoonlijk VeyoCast-platformaccount af. De vooraf toegewezen platformrol wordt na het inloggen opnieuw server-side gecontroleerd.</>
               )}
@@ -80,31 +82,6 @@ export default async function AcceptInvitePage({
                   type="text"
                 />
               </div>
-              <div className="field">
-                <label htmlFor="password">Nieuw wachtwoord</label>
-                <input
-                  autoComplete="new-password"
-                  id="password"
-                  maxLength={128}
-                  minLength={12}
-                  name="password"
-                  required
-                  type="password"
-                />
-                <p>Gebruik minimaal 12 tekens en bewaar het wachtwoord in een wachtwoordmanager.</p>
-              </div>
-              <div className="field">
-                <label htmlFor="password-confirmation">Herhaal wachtwoord</label>
-                <input
-                  autoComplete="new-password"
-                  id="password-confirmation"
-                  maxLength={128}
-                  minLength={12}
-                  name="passwordConfirmation"
-                  required
-                  type="password"
-                />
-              </div>
               <button className="auth-button" type="submit">
                 Account instellen
               </button>
@@ -113,7 +90,7 @@ export default async function AcceptInvitePage({
         ) : (
           <>
             <p className="auth-copy">
-              Open de persoonlijke uitnodigingslink uit de e-mail. Een losse of verlopen link geeft geen toegang.
+              Open de persoonlijke uitnodiging en log in met een e-mailcode voor hetzelfde adres. Een losse of verlopen link geeft geen toegang.
             </p>
             <div className="notice" role="status">
               Er is geen geldige uitnodigingssessie gevonden. Vraag een beheerder zo nodig om een nieuwe uitnodiging.

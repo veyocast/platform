@@ -1,5 +1,5 @@
 import type { Session } from "@supabase/supabase-js";
-import * as Linking from "expo-linking";
+import { hasEmailOtpAuthentication, normalizeEmailOtp, normalizeLoginEmail } from "@veyocast/auth/email-otp";
 import {
   createContext,
   useCallback,
@@ -25,10 +25,10 @@ import { applyNativeSessionTransition } from "./session-transition";
 type AuthContextValue = {
   configurationError: string | null;
   initialized: boolean;
-  resetPassword: (email: string) => Promise<void>;
+  requestCode: (email: string) => Promise<void>;
   session: Session | null;
   sessionError: string | null;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, token: string) => Promise<void>;
   signOut: () => Promise<void>;
   signOutEverywhere: () => Promise<void>;
 };
@@ -59,13 +59,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
     function acceptSession(next: Session | null) {
       if (!active) return;
-      sessionTransition.current = sessionTransition.current.catch(() => undefined).then(() => applyNativeSessionTransition(currentUser, next, {
+      sessionTransition.current = sessionTransition.current.catch(() => undefined).then(async () => {
+        const assurance = next ? await mobileSupabase!.auth.mfa.getAuthenticatorAssuranceLevel(next.access_token) : null;
+        const accepted = !next || (!assurance?.error && hasEmailOtpAuthentication(assurance?.data?.currentAuthenticationMethods));
+        await applyNativeSessionTransition(currentUser, accepted ? next : null, {
         hide: () => { if (active) setSession(null); },
         cancelQueries: () => queryClient.cancelQueries(),
         clearQueries: () => queryClient.clear(),
         clearTenantCaches: clearAllTenantCaches,
         publish: value => { if (active) { setSession(value); setSessionError(null); setInitialized(true); } },
-      }));
+        });
+        if (next && !accepted && active) setSessionError("Log opnieuw in met een e-mailcode van 6 cijfers. Wachtwoordsessies worden niet meer gebruikt.");
+      });
       void sessionTransition.current.catch(failedTransition);
     }
     void mobileSupabase.auth.getSession().then(({ data }) => {
@@ -91,27 +96,31 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return () => subscription.remove();
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signIn = useCallback(async (email: string, code: string) => {
     if (!mobileSupabase) {
       throw new Error(mobileRuntimeError ?? "De appconfiguratie ontbreekt.");
     }
     setSessionError(null);
+    const token = normalizeEmailOtp(code);
+    const normalizedEmail = normalizeLoginEmail(email);
+    if (!token || !normalizedEmail) throw new Error("Gebruik je e-mailadres en een code van 6 cijfers.");
     await runNativeSessionOperation(async () => {
-      const { error } = await mobileSupabase!.auth.signInWithPassword({ email: email.trim(), password });
+      const { error } = await mobileSupabase!.auth.verifyOtp({ email: normalizedEmail, token, type: "email" });
       if (error) throw error;
       await sessionTransition.current;
     });
   }, []);
 
-  const resetPassword = useCallback(async (email: string) => {
+  const requestCode = useCallback(async (email: string) => {
     if (!mobileSupabase) {
       throw new Error(mobileRuntimeError ?? "De appconfiguratie ontbreekt.");
     }
-    const { error } = await mobileSupabase.auth.resetPasswordForEmail(
-      email.trim(),
-      { redirectTo: Linking.createURL("/auth/reset-password") }
-    );
-    if (error) throw error;
+    const normalizedEmail = normalizeLoginEmail(email);
+    if (!normalizedEmail) throw new Error("Vul een geldig e-mailadres in.");
+    await runNativeSessionOperation(async () => {
+      const { error } = await mobileSupabase!.auth.signInWithOtp({ email: normalizedEmail, options: { shouldCreateUser: false } });
+      if (error && !["otp_disabled", "user_not_found", "signup_disabled"].includes(error.code ?? "")) throw error;
+    });
   }, []);
 
   const signOut = useCallback(async () => {
@@ -135,7 +144,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     () => ({
       configurationError: mobileRuntimeError,
       initialized,
-      resetPassword,
+      requestCode,
       session,
       sessionError,
       signIn,
@@ -144,7 +153,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }),
     [
       initialized,
-      resetPassword,
+      requestCode,
       session,
       sessionError,
       signIn,

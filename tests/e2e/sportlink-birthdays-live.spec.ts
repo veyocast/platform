@@ -1,3 +1,7 @@
+import { issueLocalEmailOtp } from "../helpers/local-email-otp.mjs";
+
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
+
 import { createHash, randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
@@ -19,9 +23,7 @@ test.describe("Sportlink-verjaardagen", () => {
       throw new Error("Birthday E2E requires the local Supabase configuration.");
     }
     const user = createClient(url, anonKey, { auth: { persistSession: false } });
-    const auth = await user.auth.signInWithPassword({
-      email: "pilot-admin@veyocast.test", password: "veyocast-local"
-    });
+    const auth = await user.auth.verifyOtp({ email: "pilot-admin@veyocast.test", token: await issueLocalEmailOtp("pilot-admin@veyocast.test"), type: "email" });
     if (auth.error) throw auth.error;
     const connected = await user.rpc("upsert_sportlink_connection_v1", {
       p_client_id_suffix: "E2E1", p_data_source_name: "Sportlink · Verjaardag E2E",
@@ -140,10 +142,7 @@ test.describe("Sportlink-verjaardagen", () => {
 
   test("beheert, previewt en bewaart een echte dynamische verjaardagsslide", async ({ page }) => {
     await page.setViewportSize({ height: 900, width: 1440 });
-    await page.goto("/login");
-    await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test");
-    await page.getByLabel("Wachtwoord").fill("veyocast-local");
-    await page.getByRole("button", { name: "Doorgaan" }).click();
+    await loginWithLocalEmailOtp(page, "pilot-admin@veyocast.test");
     await page.waitForURL(/\/context/, { timeout: 15_000 });
     await page.getByRole("button", { name: "Open vereniging" }).click();
     await page.waitForURL(/\/dashboard$/);

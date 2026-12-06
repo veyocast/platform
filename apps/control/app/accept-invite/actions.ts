@@ -9,24 +9,13 @@ import {
   parseInvitationContext
 } from "../../lib/invitations";
 import { createControlSupabaseClient } from "../../lib/supabase/server";
+import { getControlSession } from "../../lib/control-session";
 
 export async function completeInvitation(formData: FormData) {
   const displayName = String(formData.get("displayName") ?? "").trim();
-  const password = String(formData.get("password") ?? "");
-  const passwordConfirmation = String(
-    formData.get("passwordConfirmation") ?? ""
-  );
 
   if (displayName.length < 2 || displayName.length > 100) {
     redirect("/accept-invite?fout=naam");
-  }
-
-  if (
-    password.length < 12 ||
-    password.length > 128 ||
-    password !== passwordConfirmation
-  ) {
-    redirect("/accept-invite?fout=wachtwoord");
   }
 
   const supabase = await createControlSupabaseClient();
@@ -37,6 +26,7 @@ export async function completeInvitation(formData: FormData) {
   if (userError || !userData.user || !supabase) {
     redirect("/accept-invite?fout=account");
   }
+  if (!await getControlSession(supabase)) redirect("/login?reden=sessie");
 
   const cookieStore = await cookies();
   const isAccountInvitation =
@@ -49,8 +39,7 @@ export async function completeInvitation(formData: FormData) {
   }
 
   const { error: updateError } = await supabase.auth.updateUser({
-    data: { display_name: displayName },
-    password
+    data: { display_name: displayName }
   });
 
   if (updateError) {
@@ -90,6 +79,5 @@ export async function completeInvitation(formData: FormData) {
 
   cookieStore.delete(invitationContextCookieName);
   cookieStore.delete(accountInvitationCookieName);
-  await supabase.auth.signOut();
-  redirect("/login?reden=uitgenodigd");
+  redirect("/auth/callback");
 }

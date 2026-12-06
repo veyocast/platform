@@ -1,3 +1,5 @@
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
+
 import { execFileSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { expect as browserExpect, test, type Page } from '@playwright/test';
@@ -106,10 +108,7 @@ function query<T>(value: string): T { return JSON.parse(sql(value)) as T; }
 function command(value: string) { return sql(`begin;set local role authenticated;set local request.jwt.claims='{"sub":"${actor}","role":"authenticated","aal":"aal2"}';${value}commit;`); }
 async function authenticate(page: Page) {
     sql(`delete from auth.mfa_factors where user_id='${actor}';`);
-    await page.goto("/login");
-    await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test");
-    await page.getByLabel("Wachtwoord").fill("veyocast-local");
-    await page.getByRole("button", { name: "Doorgaan" }).click();
+    await loginWithLocalEmailOtp(page, "pilot-admin@veyocast.test");
     await expect(page).toHaveURL(/\/context/);
     await page.getByRole("button", { name: "Open vereniging" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);

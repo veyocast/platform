@@ -1,5 +1,24 @@
 # VeyoCast Task Ledger
 
+S320 — Geïmplementeerd op eigen opvolgbranch vanaf S319/e2bd094: uitsluitend
+zescijferige Supabase e-mailcodes, geen wachtwoordachterdeur. Auth-UI, registratie,
+uitnodigingen, native Control, geverifieerde sessiemethoden en een private
+tokenhook met gerichte regressies; rollen/RLS/AAL2 blijven behouden. Gebruiker
+meldt URL/SMTP gereed; echte geïsoleerde Supabase OTP/password/replay/refresh-
+proef inclusief onbevestigd account en echte MFA groen, evenals 18 SQL-proeven,
+2325 Control-, 62 native- en 14 Auth-tests,
+9 responsive browser/a11y-proeven, Control-productiebuild en 32/32 monorepo-
+lint-/typechecktaken; ook de volledige monorepo-test groen (32/32 taken,
+alle assertions/deadlines ongewijzigd, lagere lokale taakconcurrentie).
+Na gebruikerskeuze is verborgen, vaste-project-, root-only Management API-
+invoer toegevoegd met zes uur maximale tmpfs-opslag en zes regressieproeven.
+Hosted hookactivatie, volledige CI en same-SHA-uitrol zijn
+nog niet als voltooid geclaimd. De echte productie-Auth-readback herstelt de
+`contol`-typefout, code-templates en OTP-geldigheid; SMTP/MFA ongewijzigd.
+Staging-Auth blijft op expliciete gebruikerskeuze ongemoeid. Drie verouderde
+Control-browserverwachtingen worden gericht bijgewerkt; geen gateversoepeling.
+Zie docs/deployment/email-otp-only.md.
+
 S319 kandidaatvervolg — Echte SQL-login en gepinde CLI-historie/dry-run groen;
 privébackup gemaakt en archief gecontroleerd, geen terugzetclaim. Eén legitiem
 voorbereide Auth-identiteit en exact één platform_owner, bootstrap herhaalbaar

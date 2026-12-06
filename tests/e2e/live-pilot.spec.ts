@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
 
 const livePilotEnabled = process.env.VEYOCAST_LIVE_PILOT === "1";
 const playerUrl = `http://127.0.0.1:${process.env.PLAYER_PORT ?? 3106}`;
@@ -25,10 +26,7 @@ test.describe("live pilot vertical slice", () => {
     const invitedOwnerEmail = `live-owner-${Date.now()}@veyocast.test`;
     const invitedPlatformEmail = `live-platform-${Date.now()}@veyocast.test`;
 
-    await page.goto("/login");
-    await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test");
-    await page.getByLabel("Wachtwoord").fill("veyocast-local");
-    await page.getByRole("button", { name: "Doorgaan" }).click();
+    await loginWithLocalEmailOtp(page);
     await expect(page).toHaveURL(/\/context/);
     await page.getByRole("button", { name: "Open vereniging" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
@@ -56,16 +54,14 @@ test.describe("live pilot vertical slice", () => {
     const invitedPlatformContext = await browser.newContext();
     const invitedPlatformPage = await invitedPlatformContext.newPage();
     await invitedPlatformPage.goto(platformInvitationLink);
+    await expect(invitedPlatformPage).toHaveURL(/\/login\?reden=uitgenodigd/);
+    await loginWithLocalEmailOtp(invitedPlatformPage, invitedPlatformEmail, "/accept-invite?type=account");
     await expect(invitedPlatformPage).toHaveURL(/\/accept-invite\?type=account$/);
     await expect(invitedPlatformPage.getByText("persoonlijk VeyoCast-platformaccount")).toBeVisible();
     await invitedPlatformPage.getByLabel("Naam").fill("Live platformkijker");
-    await invitedPlatformPage.getByLabel("Nieuw wachtwoord").fill("veyocast-live-platform-2026");
-    await invitedPlatformPage.getByLabel("Herhaal wachtwoord").fill("veyocast-live-platform-2026");
     await invitedPlatformPage.getByRole("button", { name: "Account instellen" }).click();
-    await expect(invitedPlatformPage).toHaveURL(/\/login\?reden=uitgenodigd/);
-    await invitedPlatformPage.getByLabel("E-mailadres").fill(invitedPlatformEmail);
-    await invitedPlatformPage.getByLabel("Wachtwoord").fill("veyocast-live-platform-2026");
-    await invitedPlatformPage.getByRole("button", { name: "Doorgaan" }).click();
+    await expect(invitedPlatformPage).toHaveURL(/\/auth\/callback$/);
+    await invitedPlatformPage.getByRole("link", { name: "Naar dashboard", exact: true }).click();
     await expect(invitedPlatformPage).toHaveURL(/\/platform$/);
     await invitedPlatformContext.close();
 
@@ -85,16 +81,14 @@ test.describe("live pilot vertical slice", () => {
     const invitedOwnerContext = await browser.newContext();
     const invitedOwnerPage = await invitedOwnerContext.newPage();
     await invitedOwnerPage.goto(invitationLink);
+    await expect(invitedOwnerPage).toHaveURL(/\/login\?reden=uitgenodigd/);
+    await loginWithLocalEmailOtp(invitedOwnerPage, invitedOwnerEmail, "/accept-invite");
     await expect(invitedOwnerPage).toHaveURL(/\/accept-invite$/);
     await expect(invitedOwnerPage.getByText("Live aangemaakte vereniging")).toBeVisible();
     await invitedOwnerPage.getByLabel("Naam").fill("Live eigenaar");
-    await invitedOwnerPage.getByLabel("Nieuw wachtwoord").fill("veyocast-live-owner-2026");
-    await invitedOwnerPage.getByLabel("Herhaal wachtwoord").fill("veyocast-live-owner-2026");
     await invitedOwnerPage.getByRole("button", { name: "Account instellen" }).click();
-    await expect(invitedOwnerPage).toHaveURL(/\/login\?reden=uitgenodigd/);
-    await invitedOwnerPage.getByLabel("E-mailadres").fill(invitedOwnerEmail);
-    await invitedOwnerPage.getByLabel("Wachtwoord").fill("veyocast-live-owner-2026");
-    await invitedOwnerPage.getByRole("button", { name: "Doorgaan" }).click();
+    await expect(invitedOwnerPage).toHaveURL(/\/auth\/callback$/);
+    await invitedOwnerPage.getByRole("link", { name: "Naar dashboard", exact: true }).click();
     await expect(invitedOwnerPage).toHaveURL(/\/context/);
     await expect(
       invitedOwnerPage.getByLabel("Jouw toegang").getByText("Live aangemaakte vereniging")

@@ -67,14 +67,11 @@ export function validateRegistrationInput(input: Readonly<{
   accepted: boolean;
   displayName: string;
   email: string;
-  password: string;
-  passwordConfirmation: string;
 }>) {
   const displayName = input.displayName.trim();
   const email = input.email.trim().toLowerCase();
   if (displayName.length < 2 || displayName.length > 120) return null;
   if (email.length > 320 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return null;
-  if (input.password.length < 12 || input.password.length > 128) return null;
-  if (input.password !== input.passwordConfirmation || !input.accepted) return null;
-  return { displayName, email, password: input.password };
+  if (!input.accepted) return null;
+  return { displayName, email };
 }

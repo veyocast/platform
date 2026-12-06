@@ -1,3 +1,5 @@
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
+
 import { createHmac } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -19,10 +21,7 @@ test.describe("Sites publisher with real local storage", () => {
   test("uploads verified images, persists order, rejects a second session and publishes immutable content", async ({ page, browser }, testInfo) => {
     if (!localDatabase || !(/^supabase_db_veyocast-s\d+$/.test(localDatabase) || (process.env.GITHUB_ACTIONS === "true" && localDatabase === "supabase_db_veyocast-platform"))) throw new Error("An explicit isolated local database container is required.");
     execFileSync("docker", ["exec", localDatabase, "psql", "-U", "postgres", "-d", "postgres", "-c", "delete from auth.mfa_factors where user_id='00000000-0000-4000-8000-000000000101'"], { stdio: "pipe" });
-    await page.goto("/login");
-    await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test");
-    await page.getByLabel("Wachtwoord").fill("veyocast-local");
-    await page.getByRole("button", { name: "Doorgaan" }).click();
+    await loginWithLocalEmailOtp(page, "pilot-admin@veyocast.test");
     await expect(page).toHaveURL(/\/context/, { timeout: 30_000 });
     await page.getByRole("button", { name: "Open vereniging" }).click();
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });

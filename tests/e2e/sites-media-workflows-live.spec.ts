@@ -1,3 +1,5 @@
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
+
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -210,7 +212,7 @@ async function library(page: Page, action: () => Promise<unknown>, filter: Recor
 }
 async function authenticate(page: Page) {
   sql(`delete from auth.mfa_factors where user_id='${actor}';`);
-  await page.goto("/login"); await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test"); await page.getByLabel("Wachtwoord").fill("veyocast-local"); await page.getByRole("button", { name: "Doorgaan" }).click(); await expect(page).toHaveURL(/\/context/); await page.getByRole("button", { name: "Open vereniging" }).click(); await expect(page).toHaveURL(/\/dashboard$/);
+  await loginWithLocalEmailOtp(page, "pilot-admin@veyocast.test"); await expect(page).toHaveURL(/\/context/); await page.getByRole("button", { name: "Open vereniging" }).click(); await expect(page).toHaveURL(/\/dashboard$/);
   await page.goto("/auth/mfa"); await page.getByLabel("Naam van authenticator").fill("Sites original media workflows"); await page.getByRole("button", { name: "Nieuwe authenticator toevoegen" }).click(); await page.getByText("Handmatige sleutel tonen").click(); const secret = (await page.locator(".mfa-secret").textContent())!.trim();
   const bits = [...secret.replace(/=|\s/g, "").toUpperCase()].map(character => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(character).toString(2).padStart(5, "0")).join(""); const key = Buffer.from(bits.match(/.{8}/g)!.map(byte => Number.parseInt(byte, 2))); const counter = Buffer.alloc(8); counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000))); const digest = createHmac("sha1", key).update(counter).digest(); const offset = digest.at(-1)! & 15;
   await page.getByLabel("Zescijferige code").fill(String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0")); await page.getByRole("button", { name: "Authenticator verifiëren" }).click(); await expect(page).toHaveURL(/\/dashboard$/);

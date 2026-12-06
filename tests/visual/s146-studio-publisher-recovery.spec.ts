@@ -1,3 +1,5 @@
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
+
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -21,10 +23,7 @@ const themes = ["light", "dark"] as const;
 
 async function authenticate(context: BrowserContext) {
   const page = await context.newPage();
-  await page.goto("/login");
-  await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test");
-  await page.getByLabel("Wachtwoord").fill("veyocast-local");
-  await page.getByRole("button", { name: "Doorgaan" }).click();
+  await loginWithLocalEmailOtp(page, "pilot-admin@veyocast.test");
   await expect(page).toHaveURL(/\/context/);
   await page.getByRole("button", { name: "Open vereniging" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);

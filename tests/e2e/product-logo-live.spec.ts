@@ -1,3 +1,7 @@
+import { issueLocalEmailOtp } from "../helpers/local-email-otp.mjs";
+
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
+
 import AxeBuilder from "@axe-core/playwright";
 import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
@@ -23,10 +27,7 @@ test.describe("Twelve-productlogo's", () => {
     const supabase = createClient(url, anonKey, {
       auth: { persistSession: false }
     });
-    const auth = await supabase.auth.signInWithPassword({
-      email: "pilot-admin@veyocast.test",
-      password: "veyocast-local"
-    });
+    const auth = await supabase.auth.verifyOtp({ email: "pilot-admin@veyocast.test", token: await issueLocalEmailOtp("pilot-admin@veyocast.test"), type: "email" });
     if (auth.error) throw auth.error;
     const staged = await supabase.rpc("stage_product_import_v1", {
       p_column_mapping: { Artikelnummer: "external_id", Naam: "name", Prijs: "price" },
@@ -75,10 +76,7 @@ test.describe("Twelve-productlogo's", () => {
 
   test("uploadt, toont en verwijdert een gevalideerd productlogo", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/login");
-    await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test");
-    await page.getByLabel("Wachtwoord").fill("veyocast-local");
-    await page.getByRole("button", { name: "Doorgaan" }).click();
+    await loginWithLocalEmailOtp(page, "pilot-admin@veyocast.test");
     await page.waitForURL(/\/context/, { timeout: 15_000 });
     await page.getByRole("button", { name: "Open vereniging" }).click();
     await page.waitForURL(/\/dashboard$/);

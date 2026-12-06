@@ -1,3 +1,5 @@
+import { loginWithLocalEmailOtp } from "../helpers/local-email-otp";
+
 import { expect, test } from "@playwright/test";
 
 const livePilotEnabled = process.env.VEYOCAST_LIVE_PILOT === "1";
@@ -16,10 +18,7 @@ test.describe("guided Publisher journey", () => {
     const assetTitle = `Vector publicatiebeeld ${suffix}`;
     const playlistName = `Vector publicatiereis ${suffix}`;
 
-    await page.goto("/login");
-    await page.getByLabel("E-mailadres").fill("pilot-admin@veyocast.test");
-    await page.getByLabel("Wachtwoord").fill("veyocast-local");
-    await page.getByRole("button", { name: "Doorgaan" }).click();
+    await loginWithLocalEmailOtp(page, "pilot-admin@veyocast.test");
     await expect(page).toHaveURL(/\/context/, { timeout: 15_000 });
     await page.getByRole("button", { name: "Open vereniging" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);

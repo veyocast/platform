@@ -1,3 +1,5 @@
+import { issueLocalEmailOtp } from "../helpers/local-email-otp.mjs";
+
 import path from "node:path";
 
 import { createServerClient } from "@supabase/ssr";
@@ -40,10 +42,7 @@ async function authenticateAgainstLocalSupabase(page: Page) {
       }
     }
   });
-  const { error } = await supabase.auth.signInWithPassword({
-    email: "pilot-admin@veyocast.test",
-    password: "veyocast-local"
-  });
+  const { error } = await supabase.auth.verifyOtp({ email: "pilot-admin@veyocast.test", token: await issueLocalEmailOtp("pilot-admin@veyocast.test"), type: "email" });
 
   if (error) {
     throw error;
