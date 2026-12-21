@@ -1,5 +1,11 @@
 # VeyoCast Task Ledger
 
+S321 — Videostilstand en publicatiewissel gereproduceerd met lokale MP4.
+Afzonderlijke framebewaking, begrensd herstel, herlaadbewijs, Control-waarschuwing,
+native renderercontrole en periodieke webverversing. Zie
+[bediening en verificatie](docs/s321-player-recovery.md). Hardwareacceptatie
+en productiemetingen vereisen een bereikbare installatie.
+
 S320 — Geïmplementeerd op eigen opvolgbranch vanaf S319/e2bd094: uitsluitend
 zescijferige Supabase e-mailcodes, geen wachtwoordachterdeur. Auth-UI, registratie,
 uitnodigingen, native Control, geverifieerde sessiemethoden en een private

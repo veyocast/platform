@@ -21,6 +21,8 @@ test.beforeAll(() => {
   const build = String.raw`const{build}=require(${JSON.stringify(compiler)});
   const fixture=${JSON.stringify(fixture)};
   const plugins=[{name:'next-link-transport',setup(b){
+    b.onResolve({filter:/^\.\.\/actions$/},a=>a.importer.endsWith('/screen-player-recovery-actions.tsx')?{path:a.path,namespace:'commands'}:undefined);
+    b.onLoad({filter:/.*/,namespace:'commands'},()=>({contents:'export async function queuePlayerRecoveryCommand(){throw Error("Unexpected recovery command")}',loader:'js'}));
     b.onResolve({filter:/^next\/link$/},()=>({path:'next/link',namespace:'next'}));
     b.onLoad({filter:/.*/,namespace:'next'},()=>({contents:'import React from "react";export default function Link(props){return React.createElement("a",props)}',resolveDir:process.cwd(),loader:'js'}));
   }}];

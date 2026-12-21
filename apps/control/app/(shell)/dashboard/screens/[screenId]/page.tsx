@@ -16,6 +16,8 @@ import { renamePlayerDevice, requestScreenSyncRetry, revokePlayerDevice, updateS
 import { loadScreenDetail, type FleetDevice, type FleetRelease, type ScreenPlayerCommand, type ScreenSchedule } from "../data";
 import { automationCapabilityView, loadScreenAutomation } from "./automation-data";
 import { ScreenLifecycleActions } from "./screen-lifecycle-actions";
+import { PlaybackRefresh } from "../playback-refresh";
+import { PlaybackHealth } from "../playback-health";
 import { ScreenPlayerRecoveryActions } from "./screen-player-recovery-actions";
 import { ScreenAutomation } from "./screen-automation";
 import { loadCompositionWorkspace } from "../screen-composition-data";
@@ -49,7 +51,15 @@ export default async function ScreenDetailPage({ params, searchParams }: ScreenD
   const evidence = screenPlaybackEvidence(pairedDevice, now, screen.status, screen.assignedReleaseId);
   const previews = session.tenantId && evidence.confirmedReleaseId ? await loadFrozenReleasePreviews(session.tenantId, [evidence.confirmedReleaseId]) : new Map();
   const configuration = compositionData?.drafts.find(draft => draft.screenId === screen.id)?.configuration;
-  const notices = <>{query.fout ? <p className="notice notice--critical" role="alert"><strong>Actie niet uitgevoerd.</strong> {query.fout}</p> : null}{query.succes ? <p className="notice notice--success" role="status">{query.succes}</p> : null}{data.error ? <p className="notice notice--critical" role="alert"><strong>Schermdetails onvolledig.</strong> {data.error}</p> : null}</>;
+  const reload = data.playerCommands.find(command => command.commandType === "RELOAD_PLAYER" && command.deviceId === pairedDevice?.id);
+  const notices = <>
+    {session.isLive && (activeTab === "health" || activeTab === "device" || activeTab === "overview")
+      ? <PlaybackRefresh recovering={evidence.progress.stalled || Boolean(reload && !reload.completedAt && !reload.failedAt && Date.parse(reload.expiresAt) > now)} /> : null}
+    <PlaybackHealth evidence={evidence} screen={screen} canManage={canManage}
+      active={data.releases.find(release => release.id === pairedDevice?.activeReleaseId)?.version}
+      desired={data.releases.find(release => release.id === evidence.desiredReleaseId)?.version} />
+    {reload && <p role="status" className="notice">Player opnieuw laden · {playerCommandStatus(reload, evidence.progress).label}</p>}
+    {query.fout ? <p className="notice notice--critical" role="alert"><strong>Actie niet uitgevoerd.</strong> {query.fout}</p> : null}{query.succes ? <p className="notice notice--success" role="status">{query.succes}</p> : null}{data.error ? <p className="notice notice--critical" role="alert"><strong>Schermdetails onvolledig.</strong> {data.error}</p> : null}</>;
   return <SyncScreenDetail key={`${screen.id}:${query.tab ?? "overview"}:${query.fout ?? ""}:${query.succes ?? ""}`}
     now={now} timeZone={session.timezoneName} screen={screen} device={pairedDevice} releases={data.releases} groupLabel={data.groups.filter(group => group.selected).map(group => group.name).join(", ")}
     preview={evidence.confirmedReleaseId ? previews.get(evidence.confirmedReleaseId) : undefined} activeTab={activeTab} legacyTab={query.tab} canManage={canManage} canAssign={Boolean(session.isLive && session.tenantStatus === "active" && hasCapability(session.capabilities, "tenant.playlist.publish"))} notices={notices}
@@ -277,14 +287,15 @@ function PlayerTab({
           screenId={screenId}
           screenName={screenName}
         />
-        <PlayerCommandStatus commands={commands} />
+        <PlayerCommandStatus commands={commands} device={pairedDevice} />
       </>
     ) : null}
     {devices.some((device) => device.status !== "paired") ? <section className="workspace-section" aria-labelledby="device-history-title"><div className="workspace-section__header"><div><h2 className="workspace-section__title" id="device-history-title">Devicehistorie</h2><p className="work-panel__meta">Ingetrokken identiteiten blijven traceerbaar en worden nooit opnieuw actief gemaakt.</p></div></div><div className="data-table-frame"><table className="data-table data-table--responsive"><caption>Historische Players voor dit scherm.</caption><thead><tr><th scope="col">Player</th><th scope="col">Status</th><th scope="col">Gekoppeld</th><th scope="col">Ingetrokken</th></tr></thead><tbody>{devices.filter((device) => device.status !== "paired").map((device) => <tr key={device.id}><td data-label="Player"><span className="table-primary">{device.deviceName || "VeyoCast Player"}</span><span className="table-secondary">{device.platform || "Platform onbekend"}</span></td><td data-label="Status"><StatusPill label="Ingetrokken" tone="critical" /></td><td data-label="Gekoppeld">{formatDate(device.pairedAt)}</td><td data-label="Ingetrokken">{device.revokedAt ? formatDate(device.revokedAt) : "Onbekend"}</td></tr>)}</tbody></table></div></section> : null}
   </>;
 }
 
-function PlayerCommandStatus({ commands }: { commands: ScreenPlayerCommand[] }) {
+function PlayerCommandStatus({ commands, device }: { commands: ScreenPlayerCommand[]; device: FleetDevice }) {
+  const { progress } = screenPlaybackEvidence(device);
   return (
     <section className="workspace-section" aria-labelledby="player-command-status-title">
       <div className="workspace-section__header">
@@ -312,7 +323,7 @@ function PlayerCommandStatus({ commands }: { commands: ScreenPlayerCommand[] }) 
             </thead>
             <tbody>
               {commands.map((command) => {
-                const status = playerCommandStatus(command);
+                const status = playerCommandStatus(command, command.deviceId === device.id ? progress : undefined);
                 return (
                   <tr key={command.id}>
                     <td data-label="Opdracht">
@@ -388,14 +399,20 @@ function releaseLabel(id: string | null, releases: FleetRelease[]) { if (!id) re
 function formatStorage(device: FleetDevice | null) { if (!device || device.storageUsedBytes === null || device.storageQuotaBytes === null) return "Onbekend"; return `${formatBytes(device.storageUsedBytes)} / ${formatBytes(device.storageQuotaBytes)}`; }
 function formatBytes(value: number) { if (value < 1024 ** 2) return `${Math.round(value / 1024)} kB`; if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MB`; return `${(value / 1024 ** 3).toFixed(1)} GB`; }
 function playerCommandLabel(value: string) { return ({ RELOAD_PLAYER: "Player opnieuw laden", RECOVER_PAIRING: "Koppeling herstellen", FORCE_UNPAIR: "Ontkoppelen en nieuwe code", CLEAR_PLAYER_CACHE: "Lokale cache herstellen" } as Record<string, string>)[value] ?? "Playeropdracht"; }
-function playerCommandStatus(command: ScreenPlayerCommand) {
+function playerCommandStatus(command: ScreenPlayerCommand, progress?: ReturnType<typeof screenPlaybackEvidence>["progress"]) {
+  if (command.completedAt && command.commandType === "RELOAD_PLAYER") {
+    if (progress?.reloadId !== command.id) return { label: "Uitvoering gemeld · nieuwe start onbevestigd", tone: "info" as const };
+    return progress.progressConfirmed || progress.reloadProgress
+      ? { label: "Player opnieuw gestart · weergave hervat", tone: "success" as const }
+      : { label: "Player opnieuw gestart · wacht op afspeelvoortgang", tone: "warning" as const };
+  }
   if (command.completedAt) return { label: "Geslaagd", tone: "success" as const };
   if (command.failedAt || Date.parse(command.expiresAt) <= Date.now()) {
     return command.failureCode === "COMMAND_EXPIRED" || !command.failedAt
       ? { label: "Verlopen", tone: "warning" as const }
       : { label: "Mislukt", tone: "critical" as const };
   }
-  if (command.acknowledgedAt) return { label: "Player herstelt", tone: "info" as const };
+  if (command.acknowledgedAt) return { label: "Ontvangen · wacht op uitvoering", tone: "info" as const };
   if (command.deliveredAt) return { label: "Afgeleverd", tone: "info" as const };
   return { label: "Wacht op player", tone: "neutral" as const };
 }

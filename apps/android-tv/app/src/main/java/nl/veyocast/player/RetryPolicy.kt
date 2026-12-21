@@ -37,7 +37,32 @@ class CrashLoopGuard(
         return true
     }
 
+    fun delayUntilRecovery(): Long =
+        ((crashes.firstOrNull() ?: clock()) + windowMs + 1 - clock()).coerceAtLeast(1_000L)
+
     fun reset() {
         crashes.clear()
+    }
+}
+
+class RendererProbe(private val timeoutMs: Long = 20_000L) {
+    private var sentAt: Long? = null
+    private var generation = 0L
+
+    fun reset() {
+        generation++
+        sentAt = null
+    }
+
+    fun expired(now: Long): Boolean = sentAt?.let { now - it >= timeoutMs } ?: false
+
+    fun begin(now: Long): Long? {
+        if (sentAt != null) return null
+        sentAt = now
+        return ++generation
+    }
+
+    fun acknowledge(ticket: Long) {
+        if (ticket == generation) sentAt = null
     }
 }

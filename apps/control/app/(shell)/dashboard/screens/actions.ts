@@ -237,7 +237,7 @@ export async function queuePlayerRecoveryCommand(formData: FormData) {
     "FORCE_UNPAIR",
     "CLEAR_PLAYER_CACHE"
   ]);
-  const returnPath = `/dashboard/screens/${screenId}?tab=health`;
+  const returnPath = `/dashboard/screens/${screenId}?tab=${commandType === "RELOAD_PLAYER" ? "player" : "health"}`;
   if (!allowedCommands.has(commandType)) {
     fail(returnPath, "Kies een geldige Playeractie.");
   }

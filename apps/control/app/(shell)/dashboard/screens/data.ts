@@ -108,6 +108,7 @@ export type ScreenAuditEvent = {
 };
 
 export type ScreenPlayerCommand = {
+  deviceId?: string | null;
   acknowledgedAt: string | null;
   commandType: string;
   completedAt: string | null;
@@ -442,7 +443,7 @@ export async function loadScreenDetail(
     supabase.from("screen_group_memberships").select("screen_group_id").eq("tenant_id", tenantId).eq("screen_id", screenId),
     supabase.from("content_schedules").select("id, name, target_kind, target_screen_id, target_screen_group_id, release_id, timezone_name, starts_at, ends_at, priority, source, enabled").eq("tenant_id", tenantId).order("starts_at"),
     supabase.from("screen_groups").select("id, name").eq("tenant_id", tenantId).eq("is_internal", false),
-    supabase.from("player_commands").select("id, command_type, created_at, expires_at, delivered_at, acknowledged_at, completed_at, failed_at, failure_code").eq("tenant_id", tenantId).eq("screen_id", screenId).order("created_at", { ascending: false }).limit(25)
+    supabase.from("player_commands").select("id, device_id, command_type, created_at, expires_at, delivered_at, acknowledged_at, completed_at, failed_at, failure_code").eq("tenant_id", tenantId).eq("screen_id", screenId).order("created_at", { ascending: false }).limit(25)
   ]);
   const error = [
     heartbeats.error,
@@ -492,6 +493,7 @@ export async function loadScreenDetail(
       storageUsedBytes: nullableNumber(heartbeat.storage_used_bytes)
     })),
     playerCommands: (playerCommands.data ?? []).map((command) => ({
+      deviceId: command.device_id,
       acknowledgedAt: command.acknowledged_at,
       commandType: command.command_type,
       completedAt: command.completed_at,

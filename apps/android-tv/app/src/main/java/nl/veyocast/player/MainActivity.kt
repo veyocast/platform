@@ -65,7 +65,33 @@ class MainActivity : ComponentActivity(), VeyoCastWebViewClient.Events {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val retryPolicy = RetryPolicy()
-    private val crashLoopGuard = CrashLoopGuard()
+    private val crashLoopGuard = CrashLoopGuard(clock = SystemClock::elapsedRealtime)
+    private val rendererProbe = RendererProbe()
+    private val rendererCheck = object : Runnable {
+        override fun run() {
+            if (!activityResumed) return
+            val view = webView
+            if (view == null || !pageLoaded || mainFrameFailed || managementPanel.isVisible) {
+                rendererProbe.reset()
+            } else {
+                val now = SystemClock.elapsedRealtime()
+                if (rendererProbe.expired(now)) {
+                    AppLog.warning("WebView reageert niet op voorgrondcontrole")
+                    recoverRenderer(false)
+                } else {
+                    rendererProbe.begin(now)?.let { ticket ->
+                        view.evaluateJavascript("1") { result ->
+                            if (view === webView && result == "1") rendererProbe.acknowledge(ticket)
+                        }
+                    }
+                }
+            }
+            mainHandler.postDelayed(this, 5_000)
+        }
+    }
+    private val resumeRenderer = Runnable {
+        if (webView == null) scheduleRendererRecovery()
+    }
     private lateinit var preferences: AppPreferences
     private lateinit var networkMonitor: NetworkMonitor
     private lateinit var automationStore: AutomationStore
@@ -158,6 +184,8 @@ class MainActivity : ComponentActivity(), VeyoCastWebViewClient.Events {
     override fun onResume() {
         super.onResume()
         activityResumed = true
+        mainHandler.removeCallbacks(rendererCheck)
+        mainHandler.post(rendererCheck)
         applyImmersiveMode()
         webView?.onResume()
         evaluatePlaybackScript(WebPlaybackScripts.RESUME_AFTER_BACKGROUND)
@@ -165,7 +193,7 @@ class MainActivity : ComponentActivity(), VeyoCastWebViewClient.Events {
         handleAutomationLaunchIntent(intent)
         if (rendererRecoveryPending) {
             rendererRecoveryPending = false
-            recreateWebViewAfterRendererFailure()
+            scheduleRendererRecovery()
         }
         if (pageRetryPending) {
             pageRetryPending = false
@@ -175,6 +203,8 @@ class MainActivity : ComponentActivity(), VeyoCastWebViewClient.Events {
 
     override fun onPause() {
         activityResumed = false
+        mainHandler.removeCallbacks(rendererCheck)
+        rendererProbe.reset()
         evaluatePlaybackScript(WebPlaybackScripts.PAUSE_FOR_BACKGROUND)
         webView?.onPause()
         CookieManager.getInstance().flush()
@@ -232,6 +262,8 @@ class MainActivity : ComponentActivity(), VeyoCastWebViewClient.Events {
     }
 
     override fun onMainFrameLoadStarted() {
+        pageLoaded = false
+        rendererProbe.reset()
         mainFrameFailed = false
         AppLog.debug("Player-hoofdpagina wordt geladen; host=${safeHost(playerUrl)}")
     }
@@ -273,12 +305,28 @@ class MainActivity : ComponentActivity(), VeyoCastWebViewClient.Events {
 
     override fun onRendererGone(didCrash: Boolean) {
         AppLog.error(if (didCrash) "WebView-renderer crashte" else "WebView-renderer werd beëindigd")
+        recoverRenderer(true)
+    }
+
+    private fun recoverRenderer(gone: Boolean) {
+        rendererProbe.reset()
         pageLoaded = false
         mainFrameFailed = true
+        cancelScheduledRetry()
         hideCustomView()
-        destroyCurrentWebView()
+        destroyCurrentWebView(gone)
+        mainHandler.removeCallbacks(resumeRenderer)
+        mainHandler.postDelayed(resumeRenderer, 1_000)
+    }
 
+    private fun scheduleRendererRecovery() {
+        if (!activityResumed) {
+            rendererRecoveryPending = true
+            return
+        }
         if (!crashLoopGuard.allowRecovery()) {
+            mainHandler.removeCallbacks(resumeRenderer)
+            mainHandler.postDelayed(resumeRenderer, crashLoopGuard.delayUntilRecovery())
             showErrorOverlay(
                 R.string.player_recovery_paused_title,
                 R.string.player_recovery_paused_message
@@ -287,11 +335,7 @@ class MainActivity : ComponentActivity(), VeyoCastWebViewClient.Events {
         }
 
         showErrorOverlay(R.string.player_recovery_title, R.string.player_recovery_message)
-        if (activityResumed) {
-            mainHandler.postDelayed(::recreateWebViewAfterRendererFailure, 1_000)
-        } else {
-            rendererRecoveryPending = true
-        }
+        recreateWebViewAfterRendererFailure()
     }
 
     private fun bindViews() {
@@ -692,6 +736,8 @@ class MainActivity : ComponentActivity(), VeyoCastWebViewClient.Events {
         settings.safeBrowsingEnabled = true
         settings.userAgentString = settings.userAgentString +
             " VeyoCastAndroid/${BuildConfig.VERSION_NAME}" +
+            " VeyoCastCode/${BuildConfig.VERSION_CODE}" +
+            " VeyoCastModel/${Build.MODEL.take(50).replace(Regex("[^a-zA-Z0-9._-]"), "_")}" +
             " VeyoCastFormFactor/${BuildConfig.PLAYER_FORM_FACTOR}"
     }
 
@@ -777,11 +823,11 @@ class MainActivity : ComponentActivity(), VeyoCastWebViewClient.Events {
         createWebView()
     }
 
-    private fun destroyCurrentWebView() {
+    private fun destroyCurrentWebView(gone: Boolean = false) {
         val view = webView ?: return
         webView = null
         webViewContainer.removeView(view)
-        view.stopLoading()
+        if (!gone) view.stopLoading()
         view.destroy()
     }
 

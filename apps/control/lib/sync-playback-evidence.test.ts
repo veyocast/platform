@@ -50,3 +50,21 @@ it("SCR-03 uses authoritative assignment including null, and only absent fields 
   expect(syncPlaybackEvidence(device, now, "active", null)).toMatchObject({ desiredReleaseId: null, desiredConfirmed: false, publicationKind: "unconfirmed", confirmedReleaseId: "lkg" });
   expect(syncPlaybackEvidence(device, now, "active", undefined).desiredReleaseId).toBe("next");
 });
+
+it("T09 keeps playback red independently of contact and command completion until new progress", () => {
+  const metrics = { version: 1, state: "stalled", ageMs: 12000, waitingMs: 8000, reloadId: "command" };
+  const failed = { ...device, capabilities: { playbackProgress: metrics }, last_error_code: "VIDEO_ERROR",
+    current_sync_detail: { publicationTrace: { releaseId: "next", firstFrameAt: null },
+      lastPlaybackError: { action: "SKIP_ITEM", itemId: "failed" } } };
+  expect(syncPlaybackEvidence(failed, now).progress).toMatchObject({
+    stalled: true, item: "failed", ageSeconds: 72, waitingSeconds: 68, progressConfirmed: false
+  });
+  expect(syncPlaybackEvidence(failed, now + 3600000).progress.stalled).toBe(false);
+  expect(syncPlaybackEvidence(device, now).progress.playback).toBe("unknown");
+  for (const state of ["paused", "overlay", "background", "starting", "moving"]) {
+    expect(syncPlaybackEvidence({ ...device, capabilities: { playbackProgress: { ...metrics, state } } }, now).progress)
+      .toMatchObject({ stalled: false, progressConfirmed: false });
+  }
+  expect(syncPlaybackEvidence({ ...device, capabilities: { playbackProgress: {
+    ...metrics, state: "moving", frames: 10, positionMs: 800 } } }, now).progress.progressConfirmed).toBe(true);
+});

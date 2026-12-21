@@ -18,7 +18,9 @@ object WebPlaybackScripts {
           document.querySelectorAll('video[data-veyocast-native-resume="1"], audio[data-veyocast-native-resume="1"]')
             .forEach((media) => {
               delete media.dataset.veyocastNativeResume;
-              media.play().catch(() => {});
+              if (media.dataset.veyocastManualPause !== '1' && !media.closest('[data-underlay-paused="true"]')) {
+                media.play().catch(() => media.dispatchEvent(new Event('veyocast:play-rejected')));
+              }
             });
           return true;
         })()
@@ -48,10 +50,10 @@ object WebPlaybackScripts {
         }
         val operation = when (command) {
             PlaybackCommand.TOGGLE -> """
-                if (media.paused) media.play().catch(() => {}); else media.pause();
+                if (media.paused) resume(); else pause();
             """.trimIndent()
-            PlaybackCommand.PLAY -> "media.play().catch(() => {});"
-            PlaybackCommand.PAUSE -> "media.pause();"
+            PlaybackCommand.PLAY -> "resume();"
+            PlaybackCommand.PAUSE -> "pause();"
             PlaybackCommand.SEEK_BACKWARD ->
                 "media.currentTime = Math.max(0, media.currentTime - 10);"
             PlaybackCommand.SEEK_FORWARD -> """
@@ -65,10 +67,18 @@ object WebPlaybackScripts {
               $demoNavigation
               const candidates = Array.from(document.querySelectorAll('video, audio'))
                 .filter((candidate) =>
-                  candidate.isConnected && !candidate.ended && candidate.getClientRects().length > 0
+                  candidate.isConnected && !candidate.ended && !candidate.closest('[aria-hidden="true"]') && candidate.getClientRects().length > 0
                 );
               const media = candidates.find((candidate) => !candidate.paused) || candidates[0];
               if (!media) return false;
+              function pause() {
+                media.dataset.veyocastManualPause = '1';
+                media.pause();
+              }
+              function resume() {
+                delete media.dataset.veyocastManualPause;
+                media.play().catch(() => media.dispatchEvent(new Event('veyocast:play-rejected')));
+              }
               $operation
               return true;
             })()

@@ -6,6 +6,39 @@ export type PlayerPlaybackErrorInput = {
   recoveredAt?: string;
 } | null | undefined;
 
+export function safePlaybackProgress(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  if (input.version !== 1 || typeof input.state !== "string" ||
+      !["starting", "moving", "static", "paused", "background", "overlay", "stalled"].includes(input.state)) return null;
+  const number = (raw: unknown, max = 2_147_483_647) =>
+    typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 && raw <= max ? raw : null;
+  const failure = input.failure && typeof input.failure === "object" ? input.failure as Record<string, unknown> : null;
+  return {
+    version: 1, state: input.state, occurrence: number(input.occurrence), positionMs: number(input.positionMs),
+    frames: number(input.frames), ageMs: number(input.ageMs), waitingMs: number(input.waitingMs),
+    reloadProgress: input.reloadProgress === true,
+    reloadId: typeof input.reloadId === "string" && /^[a-f0-9-]{36}$/i.test(input.reloadId) ? input.reloadId : null,
+    failure: failure ? {
+      mediaError: number(failure.mediaError, 4), ready: number(failure.ready, 4), network: number(failure.network, 3),
+      width: number(failure.width, 32768), height: number(failure.height, 32768), layers: number(failure.layers, 100),
+      frames: number(failure.frames), positionMs: number(failure.positionMs), durationMs: number(failure.durationMs),
+      paused: failure.paused === true, hidden: failure.hidden === true,
+      source: failure.source === "blob" || failure.source === "cache" || failure.source === "direct" ? failure.source : null
+    } : null
+  };
+}
+
+export function nativePlaybackVersions(agent: string) {
+  const app = /\bVeyoCastAndroid(?:TV)?\/([0-9][\w.-]{0,49})/.exec(agent)?.[1];
+  if (!app) return null;
+  return {
+    app, webView: /\bChrome\/([0-9.]{3,30})/.exec(agent)?.[1] ?? null,
+    model: /\bVeyoCastModel\/([\w.-]{1,50})/.exec(agent)?.[1] ?? null,
+    versionCode: /\bVeyoCastCode\/(\d{1,10})/.exec(agent)?.[1] ?? null
+  };
+}
+
 export function safeMediaTraffic(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const input = value as Record<string, unknown>;
@@ -50,7 +83,7 @@ export function playbackErrorSyncDetail(value: PlayerPlaybackErrorInput) {
 }
 
 export function safePlayerIdentifier(value: string | null | undefined) {
-  return value?.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 100) || null;
+  return typeof value === "string" ? value.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 100) || null : null;
 }
 
 function sanitizePlaybackError(value: PlayerPlaybackErrorInput) {
@@ -65,7 +98,7 @@ function sanitizePlaybackError(value: PlayerPlaybackErrorInput) {
 }
 
 function safeIsoTimestamp(value: string | null | undefined) {
-  if (!value || value.length > 40) return null;
+  if (typeof value !== "string" || !value || value.length > 40) return null;
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
 }
