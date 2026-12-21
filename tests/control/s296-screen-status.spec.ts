@@ -91,3 +91,28 @@ test("SCR-03 authoritative screen assignment and explicit removal ignore stale d
  await page.goto(`${screenStatusOrigin}/dashboard/screens?status=syncing`,{waitUntil:"domcontentloaded"});
  await expect(page.locator('.px-screen-card')).toHaveCount(0);
 });
+
+for (const width of [360, 1440]) test(`T09 online stalled player is actionable at ${width}px`, async ({ page }) => {
+  const data = statusFixture();
+  const device = data.screenData.devices[0]!;
+  Object.assign(device, {
+    capabilities: { playbackProgress: { version: 1, state: "stalled", ageMs: 12000 } },
+    lastErrorCode: "VIDEO_ERROR",
+    syncDetail: { lastPlaybackError: { action: "REPORT_ERROR_AND_COOLDOWN", itemId: "video-1" } }
+  });
+  await page.setViewportSize({ width, height: 900 });
+  const result = await mountScreenStatus(page, data);
+  for (const path of ["", "/" + data.screenData.screen.id]) {
+    if (path) await page.goto(screenStatusOrigin + "/dashboard/screens" + path);
+    const alert = page.getByRole("alert").filter({ hasText: "Online · afspelen vastgelopen" });
+    await expect(alert).toContainText("video-1");
+    await expect(alert).toContainText("12 s sinds laatste voortgang");
+    await expect(alert.getByRole("button", { name: "Player opnieuw laden" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await alert.getByRole("button").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.locator("input[name=nonce]")).toHaveValue(/^[a-f0-9-]{36}$/);
+    await page.keyboard.press("Escape");
+  }
+  expect(result.errors).toEqual([]);
+});

@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     if (screensResult.error) throw new Error("screen read unavailable");
     const screens = screensResult.data ?? [];
     const devicesResult = screens.length ? await context.supabase.from("player_devices")
-      .select("screen_id,status,app_version,last_seen_at,last_error_code,active_release_id,desired_release_id,current_sync_detail")
+      .select("screen_id,status,app_version,last_seen_at,last_error_code,active_release_id,desired_release_id,current_sync_detail,capabilities")
       .eq("tenant_id", tenant.id).eq("status", "paired").in("screen_id", screens.map(screen => screen.id))
       .order("paired_at", { ascending: false }) : { data: [], error: null };
     if (devicesResult.error) throw new Error("device read unavailable");
@@ -65,11 +65,11 @@ export async function GET(request: Request) {
         activeReleaseLabel: proof.confirmedReleaseId ? releases.get(proof.confirmedReleaseId) ?? null : null,
         appVersion: device?.app_version ?? null,
         id: screen.id,
-        lastErrorCode: device?.last_error_code ?? null,
+        lastErrorCode: proof.progress.stalled ? "PLAYBACK_STALLED" : device?.last_error_code ?? null,
         lastSeenAt: device?.last_seen_at ?? null,
         location: screen.location,
         name: screen.name,
-        status: proof.health.kind === "unpaired" ? "pairing" : device?.last_error_code || ["disabled", "maintenance"].includes(proof.health.kind) ? "attention" : proof.health.kind === "stale" ? "unknown" : proof.health.kind,
+        status: proof.health.kind === "unpaired" ? "pairing" : proof.progress.stalled || device?.last_error_code || ["disabled", "maintenance"].includes(proof.health.kind) ? "attention" : proof.health.kind === "stale" ? "unknown" : proof.health.kind,
         ...(includeEvidence ? { statusEvidence: {
           screenStatus: screen.status, deviceStatus: device?.status ?? null, kind: proof.health.kind,
           publicationKind: proof.publicationKind,

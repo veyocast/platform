@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { safeVideoProbe, playbackErrorSyncDetail, safeGoalVideoDiagnostics, safeGoalVideoCapabilities, safePublicationTrace } from "./player-heartbeat";
+import { nativePlaybackVersions, safePlaybackProgress, safeVideoProbe, playbackErrorSyncDetail, safeGoalVideoDiagnostics, safeGoalVideoCapabilities, safePublicationTrace } from "./player-heartbeat";
+
+describe("playback evidence", () => {
+  it("only accepts versioned bounded playback diagnostics", () => {
+    expect(safePlaybackProgress({ version: 2, state: "moving" })).toBeNull();
+    const progress = safePlaybackProgress({ version: 1, state: "stalled", occurrence: 4, ageMs: -45,
+      reloadId: "invalid", failure: { mediaError: 3, network: 90, source: "direct", url: "private" } });
+    expect(progress).toMatchObject({ occurrence: 4, ageMs: null, reloadId: null,
+      failure: { mediaError: 3, network: null, source: "direct" } });
+    expect(progress?.failure).not.toHaveProperty("url");
+  });
+
+  it("separates native package, WebView and model from the web deployment", () => {
+    expect(nativePlaybackVersions("Chrome/130.1.2 VeyoCastAndroidTV/3.1 VeyoCastModel/Example VeyoCastCode/200000005"))
+      .toEqual({ app: "3.1", model: "Example", versionCode: "200000005", webView: "130.1.2" });
+    expect(nativePlaybackVersions("Chrome/130.1.2")).toBeNull();
+  });
+});
 
 describe("playbackErrorSyncDetail", () => {
   it("keeps an unresolved playback error active", () => {

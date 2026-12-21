@@ -73,6 +73,12 @@ function AndroidInstallPrompt() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!eligible || dismissed || !online) return;
+    const timeout = window.setTimeout(dismissInstallPrompt, 30_000);
+    return () => window.clearTimeout(timeout);
+  }, [eligible, dismissed, online]);
+
   if (!eligible || dismissed || !online) return null;
 
   async function installPlayer() {

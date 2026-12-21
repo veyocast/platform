@@ -13,6 +13,8 @@ import {
 
 import { createPlayerAnonClient } from "../../../_lib/player-supabase";
 import {
+  nativePlaybackVersions,
+  safePlaybackProgress,
   playbackErrorSyncDetail,
   safeVideoProbe,
   safeGoalVideoDiagnostics,
@@ -66,6 +68,7 @@ export async function POST(request: Request) {
     preparationError?: unknown;
     videoProbe?: unknown;
     mediaTraffic?: unknown;
+    playbackProgress?: unknown;
     goalVideoDiagnostics?: unknown;
     goalVideoCapabilities?: unknown;
     automationCapabilities?: unknown;
@@ -117,6 +120,7 @@ export async function POST(request: Request) {
   const playbackErrorDetail = playbackErrorSyncDetail(body.lastPlaybackError);
   const tokenHash = sha256(deviceToken);
   const traffic = safeMediaTraffic(body.mediaTraffic);
+  const progress = safePlaybackProgress(body.playbackProgress);
   const matchdayWindow=body.matchdayExpiryProtocol===matchdayExpiryVersion?playerMatchdayWindowReportSchema.safeParse(body.matchdayWindow).data:undefined;
 
   const { data: heartbeatReceipt, error } = await supabase.rpc("record_player_heartbeat_v3", {
@@ -128,6 +132,8 @@ export async function POST(request: Request) {
         : inferredAutomationCapabilities(request),
       goalVideo: safeGoalVideoCapabilities(body.goalVideoCapabilities),
       mediaTraffic: traffic,
+      ...(progress ? { playbackProgress: progress } : {}),
+      nativePlayback: nativePlaybackVersions(request.headers.get("user-agent") ?? ""),
       manifestSchemaVersions: body.sourceDomProtocol===2?[1,2]:[1],
       ...(body.sourceDomProtocol===2?{sourceDomProtocol:2}:{}),
       releaseHashAlgorithms: ["sha256"],
@@ -148,6 +154,7 @@ export async function POST(request: Request) {
         process.env.DEPLOYMENT_SHA?.trim().slice(0, 120) ||
         "local",
       ...playbackErrorDetail,
+      ...(progress?.failure && body.lastPlaybackError ? { videoFailure: progress.failure } : {}),
       sourceDataConfirmation:syncDomFrameConfirmationSchema.safeParse(body.sourceDataConfirmation).data??syncBinaryFrameConfirmationSchema.safeParse(body.sourceDataConfirmation).data??null,
       videoProbe: safeVideoProbe(body.videoProbe),
       publicationTrace: safePublicationTrace(body.publicationTrace),

@@ -16,7 +16,7 @@ export function screenPlaybackEvidence(device: FleetDevice | null, now = Date.no
   return syncPlaybackEvidence(device ? {
     active_release_id: device.activeReleaseId,
     desired_release_id: device.desiredReleaseId,
-    current_sync_detail: device.syncDetail,
+    capabilities: device.capabilities, current_sync_detail: device.syncDetail,
     last_seen_at: device.lastSeenAt,
     last_error_code: device.lastErrorCode,
     status: device.status,

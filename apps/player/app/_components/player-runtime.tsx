@@ -64,7 +64,6 @@ import {
 } from "../_lib/brand-transition";
 import {
   findFirstPlayableItemIndex,
-  findNextPlayableItem,
   getNextPlayerVisibilityChangeDelayMs,
   getPlayerItemPlaybackDurationMs,
   isPlayerManifestItemPlayable,
@@ -78,8 +77,14 @@ import {
   type PlayerWaitingContentEnvelope
 } from "../_lib/player-manifest";
 import {
+  boundedActivation,
+  itemRetryDelayMs,
+  PublicationRecovery,
+  VideoProgress,
+  type VideoFailure,
   planPlayerRecovery,
   playerReloadCooldownMs,
+  playerReloadLimit,
   type PlayerRecoveryAction
 } from "../_lib/player-recovery";
 import {
@@ -187,9 +192,21 @@ export type PlaybackFailureCode =
   | "SYNC_DOM_ERROR"
   | "IMAGE_ERROR"
   | "VIDEO_ERROR"
+  | VideoFailure
+  | "VIDEO_PLAY_REJECTED"
   | "VIDEO_PROGRESS_TIMEOUT"
   | "VIDEO_STALLED_TIMEOUT"
   | "VIDEO_START_TIMEOUT";
+
+type VideoSample = {
+  progress: VideoProgress;
+  element: HTMLVideoElement;
+};
+const PlaybackMonitor = React.createContext<{
+  occurrence: string | null;
+  sample: React.MutableRefObject<VideoSample | null>;
+  progress: () => void;
+} | null>(null);
 
 type PlaybackErrorReport = {
   action: PlayerRecoveryAction;
@@ -357,10 +374,75 @@ export function PlayerRuntime() {
   goalPausedRef.current = screenUnderlayPaused;
   const applicationReloadPendingRef = useRef(false);
   const consecutiveFailuresRef = useRef(0);
+  const retryingItem = useRef<string | null>(null);
+  const lastMovementReport = useRef(-Infinity);
+  const activationRetryAt = useRef(0);
+  const refreshAfterFailure = useRef(false);
+  const [layerGeneration, setLayerGeneration] = useState(0);
+  const domWriting = useRef<string | null>(null);
+  const videoSample = useRef<VideoSample | null>(null);
+  const failureDetails = useRef<Record<string, unknown> | null>(null);
+  const blockedItems = useRef(new Map<string, number>());
+  const recovery = useRef(new PublicationRecovery());
+  const recoveryToken = useRef<PlayerTargetToken | null>(null);
+  const retryAfter = useRef(0);
+  const [neutral, setNeutral] = useState(false);
+  const neutralRef = useRef(false);
+  const showNeutral = useCallback((until: number) => {
+    playbackReadyRef.current = false;
+    neutralRef.current = true;
+    retryAfter.current = until;
+    setNeutral(true);
+  }, []);
+  const resumeLayer = useCallback(() => {
+    neutralRef.current = false;
+    retryAfter.current = 0;
+    setNeutral(false);
+  }, []);
+  const waitingSince = useRef<number | null>(null);
+  const lastProgress = useRef<number | null>(null);
+  const lastReloadCommand = useRef<string | null>(null);
+  const reloadProgress = useRef(false);
+  const reportedMovement = useRef<string | null>(null);
+  const occurrenceNumber = useRef(playbackOccurrence);
+  occurrenceNumber.current = playbackOccurrence;
+  useEffect(() => {
+    try { lastReloadCommand.current = sessionStorage.getItem("veyocast.player.reloadCommand"); }
+    catch { lastReloadCommand.current = null; }
+  }, []);
   const desiredReleaseIdRef = useRef<string | null>(null);
   const hydratedReleasesRef = useRef<HydratedPlayerRelease[]>([]);
   const preparingCountRef = useRef(0);
   const lastPlaybackErrorRef = useRef<PlaybackErrorReport | null>(null);
+  // A page reload is not proof of recovery. Carry only the unresolved incident
+  // across that navigation and only for the device that reported it.
+  const playbackDevice = isPlaybackRuntime(runtime) ? runtime.release.envelope.device.id : null;
+  useLayoutEffect(() => {
+    if (!playbackDevice) return;
+    try {
+      const key = "veyocast.player.reloadIncident";
+      const stored = sessionStorage.getItem(key);
+      if (!stored) return;
+      sessionStorage.removeItem(key);
+      const record = JSON.parse(stored) as { device: string; error: PlaybackErrorReport };
+      const error = record?.error;
+      if (record.device === playbackDevice && !lastPlaybackErrorRef.current && error && !error.recoveredAt &&
+          /^[A-Z_]{1,60}$/.test(error.action) && /^[A-Z_]{1,60}$/.test(error.code) &&
+          /^[a-zA-Z0-9_-]{1,100}$/.test(error.itemId) && Number.isFinite(Date.parse(error.occurredAt))) {
+        lastPlaybackErrorRef.current = { action: error.action, code: error.code, itemId: error.itemId, occurredAt: error.occurredAt };
+      }
+    } catch { /* No session storage on some kiosk browsers. */ }
+  }, [playbackDevice]);
+  const reloadPage = useCallback(() => {
+    const current = runtimeRef.current;
+    const error = lastPlaybackErrorRef.current;
+    if (error && !error.recoveredAt && isPlaybackRuntime(current)) {
+      try {
+        sessionStorage.setItem("veyocast.player.reloadIncident", JSON.stringify({ device: current.release.envelope.device.id, error }));
+      } catch { /* The server already retains the last failure. */ }
+    }
+    window.location.reload();
+  }, []);
   const sendHeartbeatRef = useRef<(() => void) | null>(null);
   const syncRetryRequestedRef = useRef<string | null>(null);
   const syncRetryAcknowledgedRef = useRef<string | null>(null);
@@ -547,6 +629,12 @@ export function PlayerRuntime() {
     return replacement;
   },[]);
 
+  const armRecovery = useCallback((token: PlayerTargetToken) => {
+    if (!token.isCurrent()) return;
+    recoveryToken.current = token;
+    recovery.current.start(token.generation, performance.now());
+  }, []);
+
   const advancePlayback = useCallback(async (itemId: string, recoveryMessage?: string, zoneBoundary = false, pageBoundary = false) => {
     if (goalPausedRef.current) return;
     if (advancingRef.current) {
@@ -570,7 +658,7 @@ export function PlayerRuntime() {
       // clock. Changed main facts still require that main renderer's boundary.
       if (!candidate?.dataOnly || !nextItem || playerItemDataIdentity(activeItem) !== playerItemDataIdentity(nextItem)) return;
     }
-    if (!zoneBoundary && applicationReloadPendingRef.current) {
+    if (!zoneBoundary && applicationReloadPendingRef.current && !pendingTargetRef.current && !lastPlaybackErrorRef.current) {
       applicationReloadPendingRef.current = false;
       window.location.reload();
       return;
@@ -587,6 +675,16 @@ export function PlayerRuntime() {
       }
       const deviceToken = readStoredDeviceToken();
       if (pending && deviceToken && pending.token.isCurrent()) {
+        if (lastPlaybackErrorRef.current && !lastPlaybackErrorRef.current.recoveredAt) armRecovery(pending.token);
+        const commit = async (target: NonNullable<typeof pending>) => {
+          recovery.current.phase = "COMMIT";
+          if (!target.token.isCurrent() || pendingTargetRef.current !== target) throw Error("TARGET_SUPERSEDED");
+          if (!hasSyncDomV2Envelope(target.release.envelope)) {
+            await boundedActivation(signal => activateRelease({ assets: target.release.assets, deviceToken,
+              envelope: target.release.envelope, signal }), target.token.signal, 5_000);
+          }
+          if (target.token.isCurrent()) recovery.current.phase = "FRAME";
+        };
         if(pending.dataOnly){
           heldDataZones=changedCompositionDataBoundaryZones(snapshot.release.envelope,pending.release.envelope);
           const zonesHeld=heldDataZones===null
@@ -595,7 +693,7 @@ export function PlayerRuntime() {
           if(!zonesHeld||!pending.token.isCurrent()){retryBoundary=true;return;}
           if(matchdayClockRef.current.expired(pending.release.envelope,performance.now())){await recoverExpiredMatchdayCandidate(pending);retryBoundary=true;return;}
           try{
-            if(!hasSyncDomV2Envelope(pending.release.envelope))await activateRelease({assets:pending.release.assets,deviceToken,envelope:pending.release.envelope,signal:pending.token.signal});
+            await commit(pending);
             if(matchdayClockRef.current.expired(pending.release.envelope,performance.now())){retryBoundary=true;return;}
             if(!pending.token.isCurrent()||pendingTargetRef.current!==pending){retryBoundary=true;return;}
             pendingTargetRef.current=null;
@@ -625,7 +723,7 @@ export function PlayerRuntime() {
         if (order.length) {
           const trace = publicationTraceRef.current;
           if (trace?.releaseId === pending.release.envelope.manifest.releaseId) {
-            trace.boundaryAt = new Date().toISOString();
+            trace.boundaryAt ??= new Date().toISOString();
             boundaryMonotonicRef.current = performance.now();
           }
           if(!(await compositionBoundaryRef.current.holdAll(pending.token.signal))||!pending.token.isCurrent()){retryBoundary=true;return;}
@@ -636,8 +734,7 @@ export function PlayerRuntime() {
           }
           let committed = false;
           try {
-            if(!hasSyncDomV2Envelope(pending.release.envelope))await activateRelease({ assets: pending.release.assets, deviceToken,
-              envelope: pending.release.envelope, signal: pending.token.signal });
+            await commit(pending);
             if(matchdayClockRef.current.expired(pending.release.envelope,performance.now())){retryBoundary=true;return;}
             committed = true;
           } catch {
@@ -647,7 +744,18 @@ export function PlayerRuntime() {
             }
           }
           if (!pending.token.isCurrent() || pendingTargetRef.current !== pending) { retryBoundary = true; return; }
+          if (!committed && recoveryToken.current === pending.token) {
+            activationRetryAt.current = performance.now() + 1500;
+            showNeutral(activationRetryAt.current);
+            return;
+          }
           if (committed) {
+            retryingItem.current = null;
+            activationRetryAt.current = 0;
+            blockedItems.current.clear();
+            resumeLayer();
+            waitingSince.current = null;
+            zoneFramesRef.current.clear();
             retainCommittedMatchdayRestoration(snapshot.release.envelope,pending.release.envelope);
             pendingTargetRef.current = null;
             playbackReadyRef.current = false;
@@ -666,14 +774,24 @@ export function PlayerRuntime() {
       // A failed or superseded facts candidate cannot turn a zone/page
       // boundary into the end of the unchanged main playlist occurrence.
       if (zoneBoundary || pageBoundary) return;
+      const available = (item: PlayerManifestItem) => isPlayerManifestItemPlayable(item) &&
+        (blockedItems.current.get(item.id) ?? 0) <= performance.now();
+      const items = snapshot.release.envelope.manifest.items;
       const pass = snapshot.publicationPass?.filter((index) => {
         const item = snapshot.release.envelope.manifest.items[index];
-        return item && isPlayerManifestItemPlayable(item);
+        return item && available(item);
       });
-      const nextIndex = pass?.length ? pass[0]! : snapshot.publicationPass
-        ? findFirstPlayableItemIndex(snapshot.release.envelope.manifest.items)
-        : findNextPlayableItem(snapshot.release.envelope.manifest.items, snapshot.activeIndex)?.index ?? -1;
-      if (nextIndex < 0) return;
+      let nextIndex = pass?.[0] ?? -1;
+      const start = snapshot.publicationPass ? 0 : snapshot.activeIndex + 1;
+      for (let offset = 0; nextIndex < 0 && offset < items.length; offset++) {
+        const index = (start + offset) % items.length;
+        if (available(items[index]!)) nextIndex = index;
+      }
+      if (nextIndex < 0) {
+        if (blockedItems.current.size) showNeutral(performance.now() + itemRetryDelayMs);
+        return;
+      }
+      resumeLayer();
       playbackReadyRef.current = false;
       setPlaybackAttempt((attempt) => attempt + 1);
       setPlaybackOccurrence(value => value + 1);
@@ -685,12 +803,12 @@ export function PlayerRuntime() {
       advancingZoneRef.current = false;
       if(heldDataZones===null)compositionBoundaryRef.current.resumeAll(acceptedData);
       else compositionBoundaryRef.current.resumeZones(heldDataZones,acceptedData);
-      if (retryBoundary) void advancePlayback(itemId, recoveryMessage, zoneBoundary, pageBoundary);
+      if (retryBoundary && !neutralRef.current) void advancePlayback(itemId, recoveryMessage, zoneBoundary, pageBoundary);
       const deferredMain = deferredMainBoundaryRef.current;
       deferredMainBoundaryRef.current = null;
       if (deferredMain) void advancePlayback(deferredMain);
     }
-  }, [stageMatchdayRestoration,recoverExpiredMatchdayCandidate,retainCommittedMatchdayRestoration]);
+  }, [armRecovery, resumeLayer, showNeutral, stageMatchdayRestoration,recoverExpiredMatchdayCandidate,retainCommittedMatchdayRestoration]);
   matchdayPreFrameBoundaryRef.current=itemId=>{void advancePlayback(itemId);};
 
   useEffect(()=>{
@@ -699,10 +817,12 @@ export function PlayerRuntime() {
   },[runtime,stageMatchdayRestoration]);
 
   const restorePersistedLastKnownGood = useCallback(async () => {
+    const expected = runtimeRef.current;
+    if (!isPlaybackRuntime(expected) || expected.release.envelope.matchdayWindow) return false;
     const deviceToken = readStoredDeviceToken();
     if (!deviceToken) return false;
     const cachedRelease = await readActiveRelease(deviceToken);
-    if (!cachedRelease) return false;
+    if (!cachedRelease || cachedRelease.envelope.manifest.releaseId !== expected.release.envelope.manifest.releaseId) return false;
     cachedRelease.envelope.entitlementVerified = cachedRelease.envelope.entitlement
       ? await verifyPlayerEntitlement(cachedRelease.envelope.entitlement)
       : true;
@@ -716,6 +836,10 @@ export function PlayerRuntime() {
           "watchdog herstelde last-known-good release"
         )
       });
+      if (runtimeRef.current !== expected || pendingTargetRef.current) {
+        revokeHydratedRelease(hydratedRelease);
+        return true;
+      }
       hydratedReleasesRef.current.push(hydratedRelease);
       playbackReadyRef.current = false;
       setPlaybackAttempt((attempt) => attempt + 1);
@@ -733,12 +857,16 @@ export function PlayerRuntime() {
   }, []);
 
   const enterReloadCooldown = useCallback((message: string) => {
+    const now = Date.now();
+    const next = Math.min(...readReloadTimestamps(now)) + playerReloadCooldownMs;
+    showNeutral(performance.now() + Math.min(itemRetryDelayMs, Math.max(1000, next - now)));
     setRuntime((currentRuntime) =>
       isPlaybackRuntime(currentRuntime)
-        ? { ...currentRuntime, state: "OFFLINE_PLAYING", syncMessage: message }
+        ? { ...currentRuntime, syncMessage: message }
         : currentRuntime
     );
-  }, []);
+    sendHeartbeatRef.current?.();
+  }, [showNeutral]);
 
   const performControlledReload = useCallback(() => {
     const now = Date.now();
@@ -755,8 +883,30 @@ export function PlayerRuntime() {
     }
 
     writeReloadTimestamps([...timestamps, now]);
-    window.location.reload();
-  }, [enterReloadCooldown]);
+    reloadPage();
+  }, [enterReloadCooldown, reloadPage]);
+
+  const confirmProgress = useCallback(() => {
+    const current = runtimeRef.current;
+    if (!isPlaybackRuntime(current) || !playbackReadyRef.current || neutralRef.current ||
+        presentedReleaseIdRef.current !== current.release.envelope.manifest.releaseId ||
+        presentedMainOccurrenceRef.current !== mainOccurrenceRef.current) return;
+    const active = current.release.envelope.manifest.items[current.activeIndex];
+    if (active?.kind === "video" && !active.sitesStudioPresentation && !videoSample.current?.progress.moving) return;
+    const firstMovement = reportedMovement.current !== mainOccurrenceRef.current;
+    if (videoSample.current) lastProgress.current = videoSample.current.progress.lastProgress;
+    else if (firstMovement) lastProgress.current = performance.now();
+    reportedMovement.current = mainOccurrenceRef.current;
+    if (firstMovement && lastReloadCommand.current) reloadProgress.current = true;
+    const reportMovement = firstMovement && videoSample.current && performance.now() - lastMovementReport.current >= 30_000;
+    if (reportMovement) lastMovementReport.current = performance.now();
+    consecutiveFailuresRef.current = 0;
+    const error = lastPlaybackErrorRef.current;
+    if (error && !error.recoveredAt) {
+      lastPlaybackErrorRef.current = { ...error, recoveredAt: new Date().toISOString() };
+      sendHeartbeatRef.current?.();
+    } else if (reportMovement) sendHeartbeatRef.current?.();
+  }, []);
 
   const acknowledgeVisibleComposition=useCallback(async()=>{
     const snapshot=runtimeRef.current;if(!isPlaybackRuntime(snapshot)||!playbackReadyRef.current)return;
@@ -764,12 +914,24 @@ export function PlayerRuntime() {
     if(composition&&Object.entries(composition.zones).some(([id,zone])=>zoneFramesRef.current.get(id)!==screenCompositionZoneFrameIdentity(zone)))return;
     const commit=domCommitRef.current,visibleKey=domTargetKey(snapshot.release.envelope),deviceToken=readStoredDeviceToken();
     if(hasSyncDomV2Envelope(snapshot.release.envelope)&&commit?.key===visibleKey&&domPersistedRef.current!==visibleKey&&deviceToken&&!commit.signal.aborted){
-      domPersistedRef.current=visibleKey;
-      try{await activateRelease({assets:snapshot.release.assets,deviceToken,envelope:snapshot.release.envelope,signal:commit.signal});}
-      catch{if(domPersistedRef.current===visibleKey)domPersistedRef.current=null;return;}
+      if (domWriting.current === visibleKey) return;
+      domWriting.current = visibleKey;
+      try {
+        await boundedActivation(signal => activateRelease({ assets: snapshot.release.assets, deviceToken,
+          envelope: snapshot.release.envelope, signal }), commit.signal, 5_000);
+        if (commit.signal.aborted || !playbackReadyRef.current) return;
+        domPersistedRef.current = visibleKey;
+      } catch { return; }
+      finally { if (domWriting.current === visibleKey) domWriting.current = null; }
     }
     if(commit?.signal.aborted&&hasSyncDomV2Envelope(snapshot.release.envelope)||!isPlaybackRuntime(runtimeRef.current)||domTargetKey(runtimeRef.current.release.envelope)!==visibleKey)return;
     presentedReleaseIdRef.current=snapshot.release.envelope.manifest.releaseId;
+    if (!pendingTargetRef.current && preparationErrorRef.current?.startsWith("RECOVERY_FRAME_")) preparationErrorRef.current = null;
+    if (!pendingTargetRef.current && recovery.current.phase === "FRAME") {
+      recovery.current.clear();
+      recoveryToken.current = null;
+    }
+    confirmProgress();
     if(snapshot.release.envelope.matchdayWindow||matchdayFrameKeyRef.current){matchdayFrameKeyRef.current=visibleKey;setMatchdayFrameKey(visibleKey);}
     const trace=publicationTraceRef.current,newFrame=trace?.releaseId===presentedReleaseIdRef.current&&!trace.firstFrameAt;if(newFrame){trace.firstFrameAt=new Date().toISOString();if(boundaryMonotonicRef.current!==null)trace.frameAfterBoundaryMs=Math.round(performance.now()-boundaryMonotonicRef.current);}
     if(snapshot.release.envelope.matchdayWindow)reportMatchdayWindow(snapshot.release.envelope,'rendered');
@@ -780,13 +942,13 @@ export function PlayerRuntime() {
       matchdayRestoredReportRef.current={report,visibleKey};
       matchdayRestorationRef.current=null;sendHeartbeatRef.current?.();
     }
+    if(newFrame && (composition || hasSyncDomV2Envelope(snapshot.release.envelope)))sendHeartbeatRef.current?.();
     if(!composition)return;
-    if(newFrame)sendHeartbeatRef.current?.();
     const revision=snapshot.release.envelope.target?.revision,token=readStoredDeviceToken();if(!revision||!token||compositionAckInFlightRef.current)return;
     const key=`${composition.published.id}:${revision}`;if(compositionAckRef.current===key)return;
     compositionAckInFlightRef.current=true;const controller=new AbortController();const timeout=window.setTimeout(()=>controller.abort(),8000);
     try{const result=await fetchPlayerOrigin("/api/player/composition/ack",{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({compositionId:composition.published.id,targetRevision:revision}),signal:controller.signal});if(result.ok&&isPlaybackRuntime(runtimeRef.current)&&runtimeRef.current.release.envelope.composition?.published.id===composition.published.id&&runtimeRef.current.release.envelope.target?.revision===revision){compositionAckRef.current=key;if(matchdayRestoredReportRef.current)sendHeartbeatRef.current?.();}}catch{ /* Retry after the next actual-frame or heartbeat check. */ }finally{window.clearTimeout(timeout);compositionAckInFlightRef.current=false;}
-  },[reportMatchdayWindow]);
+  },[confirmProgress,reportMatchdayWindow]);
   const handleZoneFrame=useCallback((zoneId:"side"|"bottom",releaseId:string)=>{zoneFramesRef.current.set(zoneId,releaseId);void acknowledgeVisibleComposition();},[acknowledgeVisibleComposition]);
   const handlePlaybackReady = useCallback((itemId: string, occurrenceKey: string, dataIdentity: string) => {
     const currentRuntime = runtimeRef.current;
@@ -801,23 +963,8 @@ export function PlayerRuntime() {
     visibleSourceRef.current=activeItem.menuDom&&activeItem.menuDom.presentation.kind==='dynamic'?{schemaVersion:2,itemId,configurationSnapshotId:activeItem.menuDom.configurationSnapshotId,dataRevision:activeItem.menuDom.dataRevision,contentHash:activeItem.menuDom.contentHash,rendererVersion:activeItem.menuDom.presentation.configuration.rendererVersion}:activeItem.syncDynamic?.schemaVersion===2?{schemaVersion:2,itemId,configurationSnapshotId:activeItem.syncDynamic.configurationSnapshotId,dataRevision:activeItem.syncDynamic.dataRevision,contentHash:activeItem.syncDynamic.contentHash,rendererVersion:activeItem.syncDynamic.presentation.rendererVersion}:binary&&Number.isSafeInteger(binary.dataRevision)&&Number(binary.dataRevision)>0?{schemaVersion:1,transport:'binary',itemId,configurationSnapshotId:binary.configurationSnapshotId,dataRevision:binary.dataRevision!,contentHash:binary.contentHash}:null;
     if (!playbackReadyRef.current) setPlaybackReadyRevision((revision) => revision + 1);
     playbackReadyRef.current = true;
-    if(!currentRuntime.release.envelope.composition)presentedReleaseIdRef.current = currentRuntime.release.envelope.manifest.releaseId;
     void acknowledgeVisibleComposition();
-    const trace = publicationTraceRef.current;
-    if (trace?.releaseId === presentedReleaseIdRef.current && !trace.firstFrameAt) {
-      trace.firstFrameAt = new Date().toISOString();
-      if (boundaryMonotonicRef.current !== null) trace.frameAfterBoundaryMs = Math.round(performance.now() - boundaryMonotonicRef.current);
-    }
     sendHeartbeatRef.current?.();
-    consecutiveFailuresRef.current = 0;
-    const lastError = lastPlaybackErrorRef.current;
-    if (lastError && !lastError.recoveredAt) {
-      lastPlaybackErrorRef.current = {
-        ...lastError,
-        recoveredAt: new Date().toISOString()
-      };
-      sendHeartbeatRef.current?.();
-    }
   }, [acknowledgeVisibleComposition]);
 
   const handlePlaybackBoundary = useCallback((itemId: string) => {
@@ -833,6 +980,7 @@ export function PlayerRuntime() {
   }, [advancePlayback]);
 
   const handlePlaybackEnded = useCallback((itemId: string) => {
+    retryingItem.current = null;
     void advancePlayback(itemId);
   }, [advancePlayback]);
 
@@ -872,12 +1020,26 @@ export function PlayerRuntime() {
     }
 
     const now = Date.now();
+    playbackReadyRef.current = false;
+    reloadProgress.current = false;
+    const sample = videoSample.current;
+    if (sample) {
+      const video = sample.element;
+      failureDetails.current = {
+        mediaError: video.error?.code ?? 0, ready: video.readyState, network: video.networkState,
+        positionMs: Math.round(video.currentTime * 1000), durationMs: Math.round(video.duration * 1000),
+        width: video.videoWidth, height: video.videoHeight, layers: document.querySelectorAll("video").length,
+        source: video.currentSrc.startsWith("blob:") ? "blob" : video.currentSrc.includes("/__veyocast-player-cache/") ? "cache" : "direct",
+        hidden: document.hidden, frames: sample.progress.frames, paused: video.paused
+      };
+    }
     const action = planPlayerRecovery({
-      consecutiveFailures: consecutiveFailuresRef.current,
+      consecutiveFailures: Math.max(consecutiveFailuresRef.current, retryingItem.current === itemId ? 1 : 0),
       now,
       reloadTimestamps: readReloadTimestamps(now)
     });
     consecutiveFailuresRef.current += 1;
+    retryingItem.current = action === "RETRY_ITEM" ? itemId : null;
     lastPlaybackErrorRef.current = {
       action,
       code,
@@ -885,9 +1047,25 @@ export function PlayerRuntime() {
       occurredAt: new Date(now).toISOString()
     };
 
+    sendHeartbeatRef.current?.();
     if (pendingTargetRef.current?.token.isCurrent()) {
+      armRecovery(pendingTargetRef.current.token);
       await advancePlayback(itemId, `Playbackfout ${code}: nieuwste speelklaar doel wordt gebruikt.`);
       return;
+    }
+    if (action !== "RETRY_ITEM") {
+      blockedItems.current.set(itemId, performance.now() + itemRetryDelayMs);
+      const alternatives = currentRuntime.release.envelope.manifest.items.some(item =>
+        isPlayerManifestItemPlayable(item) && (blockedItems.current.get(item.id) ?? 0) <= performance.now());
+      if (!alternatives) {
+        if (readReloadTimestamps(now).length >= playerReloadLimit) {
+          lastPlaybackErrorRef.current.action = "REPORT_ERROR_AND_COOLDOWN";
+          enterReloadCooldown("Automatisch herladen is begrensd. Nieuwe publicaties blijven beschikbaar.");
+        } else if (action === "CONTROLLED_RELOAD") performControlledReload();
+        else showNeutral(performance.now() + itemRetryDelayMs);
+        sendHeartbeatRef.current?.();
+        return;
+      }
     }
     if (action === "RETRY_ITEM") {
       playbackReadyRef.current = false;
@@ -901,25 +1079,64 @@ export function PlayerRuntime() {
       return;
     }
     if (action === "SKIP_ITEM") {
-      setPlaybackAttempt((attempt) => attempt + 1);
-      setPlaybackOccurrence(value => value + 1);
       await advancePlayback(itemId, `Playbackfout ${code}: niet-speelbaar item is overgeslagen.`);
       return;
     }
+    if (action === "REINITIALIZE_PLAYER") setLayerGeneration(value => value + 1);
     if (action === "RESTART_LOOP" || action === "REINITIALIZE_PLAYER") {
       await advancePlayback(itemId, "Playbackherstel: probleemitem overgeslagen; nieuwste doel blijft behouden.");
       return;
     }
-    if (action === "RESTORE_LAST_KNOWN_GOOD") {
-      if (!(await restorePersistedLastKnownGood())) performControlledReload();
-      return;
-    }
-    if (action === "CONTROLLED_RELOAD") {
-      performControlledReload();
-      return;
-    }
-    enterReloadCooldown("Playbackherstel is afgekoeld; de fout blijft via heartbeat zichtbaar.");
-  }, [advancePlayback, enterReloadCooldown, performControlledReload, restorePersistedLastKnownGood]);
+    // Never rewind to an already quarantined asset while another item can play.
+    if (lastPlaybackErrorRef.current) lastPlaybackErrorRef.current.action = "SKIP_ITEM";
+    await advancePlayback(itemId, "Playbackherstel: volgend beschikbaar item.");
+  }, [advancePlayback, armRecovery, enterReloadCooldown, performControlledReload, showNeutral]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      const current = runtimeRef.current;
+      if (!isPlaybackRuntime(current) || goalPausedRef.current || document.hidden) return;
+      const item = current.release.envelope.manifest.items[current.activeIndex];
+      if (!item) return;
+      const now = performance.now();
+      const pending = pendingTargetRef.current;
+      const error = lastPlaybackErrorRef.current;
+      if (recoveryToken.current && !recoveryToken.current.isCurrent()) {
+        recovery.current.clear();
+        recoveryToken.current = null;
+      }
+      if (pending?.token.isCurrent() && error && !error.recoveredAt) armRecovery(pending.token);
+      if (recovery.current.remaining(now) === 0) {
+        preparationErrorRef.current = "RECOVERY_" + recovery.current.phase + "_TIMEOUT";
+        recovery.current.clear();
+        recoveryToken.current = null;
+        if (pending?.token.isCurrent()) {
+          latestTargetRef.current.cancel();
+          pendingTargetRef.current = null;
+        }
+        refreshAfterFailure.current = true;
+        showNeutral(now + 5000);
+        sendHeartbeatRef.current?.();
+        return;
+      }
+      if (advancingRef.current || now < activationRetryAt.current) return;
+      if (pending?.token.isCurrent() && error && !error.recoveredAt) {
+        void advancePlayback(item.id);
+      } else if (neutralRef.current && now >= retryAfter.current) {
+        blockedItems.current.clear();
+        resumeLayer();
+        if (error?.action === "RESTORE_LAST_KNOWN_GOOD") {
+          void restorePersistedLastKnownGood().catch(() => false).then(restored => {
+            if (!restored && runtimeRef.current === current && !pendingTargetRef.current) performControlledReload();
+          });
+        } else void advancePlayback(item.id);
+      } else if (applicationReloadPendingRef.current && error && !error.recoveredAt && !pending) {
+        applicationReloadPendingRef.current = false;
+        performControlledReload();
+      }
+    }, 250);
+    return () => window.clearInterval(interval);
+  }, [advancePlayback, armRecovery, performControlledReload, restorePersistedLastKnownGood, resumeLayer, showNeutral]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1464,7 +1681,7 @@ export function PlayerRuntime() {
               ...(supportsSyncOnzeTrots()?{[syncOnzeTrotsHeader]:syncOnzeTrotsVersion}:{}),
               ...(supportsSyncOnzeTrotsV9()?{[syncOnzeTrotsV9Header]:syncOnzeTrotsV9Version,[syncOnzeTrotsCurrentHeader]:syncOnzeTrotsCurrentVersion}:{}),
               [syncDynamicRendererHeader]:supportsSyncDomV2()?syncDynamicDomV2Version:supportsSyncSlideDom()?syncDynamicDomVersion:syncDynamicBinaryVersion,
-              ...(manifestEtag ? { "If-None-Match": manifestEtag } : {})
+              ...(manifestEtag && !refreshAfterFailure.current ? { "If-None-Match": manifestEtag } : {})
             }
           }
         );
@@ -1571,6 +1788,7 @@ export function PlayerRuntime() {
           boundaryMonotonicRef.current = null;
         }
         desiredReleaseIdRef.current = releaseId;
+        refreshAfterFailure.current = false;
         manifestEtag = receivedEtag;
         if (pendingTargetRef.current && !pendingTargetRef.current.token.isCurrent()) {
           pendingTargetRef.current = null;
@@ -1594,7 +1812,7 @@ export function PlayerRuntime() {
             syncSucceeded = true;
             return;
           }
-          if (playbackReadyRef.current && publicationTraceRef.current && !publicationTraceRef.current.firstFrameAt) {
+          if (playbackReadyRef.current && presentedReleaseIdRef.current === releaseId && publicationTraceRef.current && !publicationTraceRef.current.firstFrameAt) {
             publicationTraceRef.current.firstFrameAt = new Date().toISOString();
           }
           const refreshedEnvelope = refreshHydratedReleaseEnvelope({
@@ -1755,6 +1973,8 @@ export function PlayerRuntime() {
         const current = runtimeRef.current;
         if (isPlaybackRuntime(current)) {
           pendingTargetRef.current = { release: hydrated, token };
+          waitingSince.current = performance.now();
+          if (lastPlaybackErrorRef.current && !lastPlaybackErrorRef.current.recoveredAt) armRecovery(token);
           setRuntime((value) => isPlaybackRuntime(value) && token.isCurrent()
             ? { ...value, pendingRelease: hydrated, state: "SWITCH_PENDING",
                 syncMessage: "Nieuwe inhoud gereed; wisselt na de huidige slide." } : value);
@@ -1938,6 +2158,12 @@ export function PlayerRuntime() {
       manifestEtag = null;
       handleNetworkOnline();
     }
+    const refreshTimer = window.setInterval(() => {
+      if (cancelled || !navigator.onLine || consecutiveSyncFailures) return;
+      manifestEtag = null;
+      handleDynamicActivation();
+      void navigator.serviceWorker?.getRegistration()?.then(registration => registration?.update()).catch(() => undefined);
+    }, 5 * 60_000);
     window.addEventListener("veyocast:sync-requested", handleSyncRequest);
     function handleResume() { if (document.visibilityState === "visible") handleNetworkOnline(); }
     window.addEventListener("veyocast:target-invalidated", handleInvalidation);
@@ -1965,6 +2191,7 @@ export function PlayerRuntime() {
       matchdayWindowReportRef.current=null;matchdayRestorationRef.current=null;matchdayRestoredReportRef.current=null;
       matchdayFrameKeyRef.current=null;setMatchdayFrameKey(null);
       pendingTargetRef.current = null;
+      window.clearInterval(refreshTimer);
       window.removeEventListener("veyocast:sync-requested", handleSyncRequest);
       window.removeEventListener("veyocast:target-invalidated", handleInvalidation);
       document.removeEventListener("visibilitychange", handleResume);
@@ -1973,7 +2200,7 @@ export function PlayerRuntime() {
       window.removeEventListener("online", handleNetworkOnline);
       hydratedReleasesRef.current.splice(0).forEach(revokeHydratedRelease);
     };
-  }, [runtimeBootstrapKey, pairingRevision, transitionPairing,reportMatchdayWindow,retainCommittedMatchdayRestoration]);
+  }, [armRecovery, runtimeBootstrapKey, pairingRevision, transitionPairing,reportMatchdayWindow,retainCommittedMatchdayRestoration]);
 
   useEffect(() => {
     if (installation.status !== "ready") return undefined;
@@ -2005,6 +2232,7 @@ export function PlayerRuntime() {
       );
       const body = (await response.json().catch(() => null)) as
         | {
+            alreadyCompleted?: boolean;
             commandType?: string;
             deviceToken?: string;
             error?: { code?: string };
@@ -2035,11 +2263,13 @@ export function PlayerRuntime() {
         15_000
       );
       if (!response.ok) throw new Error("COMMAND_ACKNOWLEDGE_FAILED");
+      return (await response.json().catch(() => null))?.alreadyCompleted === true;
     }
 
     async function executeCommand(
       command: PlayerCommand,
-      authoritativeNow: number
+      authoritativeNow: number,
+      received: number
     ) {
       const executed = readExecutedPlayerCommandNonces(
         window.localStorage,
@@ -2052,10 +2282,13 @@ export function PlayerRuntime() {
       );
       if (!shouldExecute && !executed.has(command.nonce)) return;
 
-      await acknowledgeCommand(command);
-      if (cancelled) return;
+      if (command.commandType === "RELOAD_PLAYER" && !shouldExecute) return;
+      const alreadyCompleted = await acknowledgeCommand(command);
+      if (command.commandType === "RELOAD_PLAYER" && alreadyCompleted) return;
+      const expired = () => authoritativeNow + performance.now() - received >= Date.parse(command.expiresAt);
+      if (cancelled || expired()) return;
 
-      if (shouldExecute) {
+      if (shouldExecute && command.commandType !== "RELOAD_PLAYER") {
         if (command.commandType === "CLEAR_PLAYER_CACHE") {
           const cacheResult = await clearPlayerContentCaches();
           if (!cacheResult.ok) {
@@ -2077,7 +2310,14 @@ export function PlayerRuntime() {
         );
       }
 
-      const completion = await completeCommand(command);
+      let retriedCompletion = false;
+      const completion = await completeCommand(command).catch(error => {
+        if (cancelled || expired() || command.commandType !== "RELOAD_PLAYER") throw error;
+        // A lost completion response may already have committed. Retry the
+        // same acknowledged operation before consuming the local nonce.
+        retriedCompletion = true;
+        return completeCommand(command);
+      });
       if (cancelled) return;
 
       if (command.commandType === "RECOVER_PAIRING") {
@@ -2095,14 +2335,20 @@ export function PlayerRuntime() {
         clearStoredPlayerIdentity();
         transitionPairing({ type: "RECOVERY_COMPLETED" });
         setPairingRevision((revision) => revision + 1);
-      } else if (command.commandType === "RELOAD_PLAYER") {
-        window.location.reload();
+      } else if (command.commandType === "RELOAD_PLAYER" && (!completion.alreadyCompleted || retriedCompletion) && !expired() &&
+        !readExecutedPlayerCommandNonces(window.localStorage, localStorageExecutedCommandsKey).has(command.nonce)) {
+        rememberExecutedPlayerCommand(window.localStorage, localStorageExecutedCommandsKey, command.nonce);
+        try { sessionStorage.setItem("veyocast.player.reloadCommand", command.id); }
+        catch { lastReloadCommand.current = null; }
+        cancelled = true;
+        reloadPage();
       }
     }
 
     async function pollCommands() {
       if (cancelled || pollInFlight) return;
       pollInFlight = true;
+      const received = performance.now();
       try {
         const response = await fetchPlayerOriginWithTimeout(
           "/api/player/commands",
@@ -2126,7 +2372,7 @@ export function PlayerRuntime() {
         const commands = parsePlayerCommands(body.commands);
         for (const command of commands) {
           if (cancelled) return;
-          await executeCommand(command, authoritativeNow);
+          await executeCommand(command, authoritativeNow, received);
         }
       } catch {
         // The bounded polling loop retries without changing valid credentials.
@@ -2136,14 +2382,17 @@ export function PlayerRuntime() {
     }
 
     void pollCommands();
+    const reconnect = () => { void pollCommands(); };
+    window.addEventListener("online", reconnect);
     const pollTimer = window.setInterval(() => {
       void pollCommands();
     }, 10_000);
     return () => {
       cancelled = true;
       window.clearInterval(pollTimer);
+      window.removeEventListener("online", reconnect);
     };
-  }, [installation, transitionPairing]);
+  }, [installation, reloadPage, transitionPairing]);
 
   const hydratedRelease = isPlaybackRuntime(runtime) ? runtime.release : null;
   useEffect(() => {
@@ -2325,6 +2574,13 @@ export function PlayerRuntime() {
         ? playbackRuntime.release.envelope.manifest.items[playbackRuntime.activeIndex]
         : null;
       const reportedPlaybackError = lastPlaybackErrorRef.current;
+      const tracker = videoSample.current?.progress;
+      const now = performance.now();
+      const elapsed = (since: number | null) => since === null ? null : Math.max(0, Math.round(now - since));
+      const state = document.hidden ? "background" : goalPausedRef.current ? "overlay" :
+        neutralRef.current || (reportedPlaybackError && !reportedPlaybackError.recoveredAt) ? "stalled" :
+        tracker?.suspended ? "paused" : !playbackReadyRef.current || reportedMovement.current !== mainOccurrenceRef.current ? "starting" :
+        tracker?.moving ? "moving" : tracker ? "starting" : "static";
       const automationReport = readAutomationReport(window.localStorage);
       const automationCapabilities = readAutomationCapabilities(window.localStorage);
       const syncPhase = !playbackRuntime
@@ -2350,7 +2606,7 @@ export function PlayerRuntime() {
       const sentRestoredReceipt=restoredCompositionReady?restoredReceipt:null;
       const windowReport=sentRestoredReceipt?.report??(matchdayWindowReportRef.current===restoredReceipt?.report?null:matchdayWindowReportRef.current);
       try {
-        const response = await fetchPlayerOrigin("/api/player/heartbeat", {
+        const response = await fetchPlayerOriginWithTimeout("/api/player/heartbeat", {
           body: JSON.stringify({
             syncRetryAcknowledgedAt: syncRetryAcknowledgedRef.current,
             activeReleaseId: presentedReleaseIdRef.current,
@@ -2371,6 +2627,13 @@ export function PlayerRuntime() {
                 playbackRuntime.release.envelope.manifest.releaseId
               : null,
             lastPlaybackError: reportedPlaybackError,
+            playbackProgress: {
+              version: 1, state, occurrence: occurrenceNumber.current,
+              ageMs: elapsed(lastProgress.current), frames: tracker?.frames ?? null,
+              positionMs: tracker ? Math.round(tracker.position * 1_000) : null,
+              waitingMs: pendingTargetRef.current?.token.isCurrent() ? elapsed(waitingSince.current) : null,
+              failure: failureDetails.current, reloadId: lastReloadCommand.current, reloadProgress: reloadProgress.current
+            },
             mediaTraffic: playerMediaTraffic.snapshot(),
             goalVideoDiagnostics: goalVideoTelemetry(),
             goalVideoCapabilities: goalVideoCapabilities("react", currentPlayerApplicationVersion()),
@@ -2385,7 +2648,7 @@ export function PlayerRuntime() {
             "Content-Type": "application/json"
           },
           method: "POST"
-        });
+        }, 10_000);
         if (!response.ok) throw new Error("Heartbeat is geweigerd.");
         if(sentRestoredReceipt&&matchdayRestoredReportRef.current===sentRestoredReceipt){
           matchdayRestoredReportRef.current=null;
@@ -2416,6 +2679,7 @@ export function PlayerRuntime() {
           lastPlaybackErrorRef.current === reportedPlaybackError
         ) {
           lastPlaybackErrorRef.current = null;
+          failureDetails.current = null;
           if (recoveryHeartbeatTimer) window.clearTimeout(recoveryHeartbeatTimer);
           recoveryHeartbeatTimer = window.setTimeout(() => {
             void sendHeartbeat();
@@ -2479,7 +2743,9 @@ export function PlayerRuntime() {
   let playerView: ReactNode;
   if (isPlaybackRuntime(runtime)) {
     playerView = (
-      <PlaybackView
+      neutral ? <SyncPlayerStatus stage="boot" landmark="VeyoCast player" footer="De uitzending wordt automatisch hervat" /> :
+      <PlaybackMonitor.Provider value={{ occurrence: mainOccurrenceRef.current, sample: videoSample, progress: confirmProgress }}>
+      <PlaybackView key={layerGeneration}
         canPresent={runtime.release.envelope.matchdayWindow?()=>!matchdayClockRef.current.expired(runtime.release.envelope,performance.now()):undefined}
         frameContextKey={matchdayWindowIdentity(runtime.release.envelope)}
         matchdayReady={playbackReadyRef.current&&matchdayFrameKey===domTargetKey(runtime.release.envelope)}
@@ -2504,6 +2770,7 @@ export function PlayerRuntime() {
         underlayPaused={screenUnderlayPaused}
         watchdogTimeoutMs={watchdogTimeoutMs}
       />
+      </PlaybackMonitor.Provider>
     );
   } else if (runtime.state === "SYNCING") {
     playerView = <SyncPlayerStatus stage={initialPlayerPreparationStage(initialPreparationPhase)} landmark="VeyoCast player sync" footer="Publicatie voorbereiden" />;
@@ -2996,6 +3263,7 @@ export function PlaybackScene({
         ref={currentRoot}
         style={mayShow()?undefined:{display:'none'}}
         className={`${styles.scene} ${styles.current} ${currentClassName}`}
+        data-main-playback={activationKey.includes(":main:") ? "true" : undefined}
         data-player-handoff={
           scene.ready ? "first-frame-ready" : "waiting-for-first-frame"
         }
@@ -3006,8 +3274,8 @@ export function PlaybackScene({
           item={scene.current.key === requestedKey ? item : scene.current.item}
           iteration={playbackAttempt}
           liveMatchStates={liveMatchStates}
-          onEnded={onEnded}
-          onFailure={onFailure}
+          onEnded={id => { if (requestedSceneRef.current.key === scene.current.key) onEnded(id); }}
+          onFailure={(id, code) => { if (requestedSceneRef.current.key === scene.current.key) onFailure(id, code); }}
           onReady={() => {
             if(!mayShow()){if(currentRoot.current)currentRoot.current.style.display='none';return;}
             setScene((currentScene) =>
@@ -3153,11 +3421,9 @@ function BinaryPlaybackMedia({
   };
   const failureReportedRef = useRef(false);
   const hasEndedRef = useRef(false);
-  const isPausedRef = useRef(false);
+  const monitor = React.useContext(PlaybackMonitor);
+  const progress = useRef(new VideoProgress(performance.now()));
   const hasStartedRef = useRef(false);
-  const lastCurrentTimeRef = useRef(0);
-  const lastProgressAtRef = useRef(performance.now());
-  const lastSignalRef = useRef<"stalled" | "waiting" | null>(null);
   const fallbackAttemptedRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const externallyPausedRef = useRef(paused);
@@ -3175,15 +3441,21 @@ function BinaryPlaybackMedia({
   },[ownsImageBoundary,item.kind,item.id,imageReady,passive,paused]);
 
   const reportFailure = useCallback((code: PlaybackFailureCode) => {
-    if (passive || failureReportedRef.current) return;
+    if (passive || failureReportedRef.current || hasEndedRef.current) return;
     failureReportedRef.current = true;
     onFailure(item.id, code);
+    const failed = videoRef.current;
+    if (failed) {
+      safelyPauseVideo(failed);
+      failed.removeAttribute("src");
+      failed.load();
+    }
   }, [item.id, onFailure, passive]);
   const reportFailureRef = useRef(reportFailure);
   reportFailureRef.current = reportFailure;
 
   const reportReady = useCallback(() => {
-    if (passive || readyReportedRef.current) return;
+    if (passive || readyReportedRef.current || failureReportedRef.current) return;
     readyReportedRef.current = true;
     if(ownsImageBoundary&&item.kind==='image')setImageReady(true);
     onReady(item.id);
@@ -3214,36 +3486,108 @@ function BinaryPlaybackMedia({
     []
   );
 
+  const firstFrameCallback = useRef(reportVideoFirstFrame);
+  firstFrameCallback.current = reportVideoFirstFrame;
+  const sampleRef = monitor?.sample;
+  const notifyProgress = monitor?.progress;
+  const tryPlay = useCallback((video: HTMLVideoElement) => {
+    const reject = (error: unknown) => {
+      if (video !== videoRef.current || !video.isConnected || document.hidden ||
+          externallyPausedRef.current || video.dataset.veyocastManualPause === "1" ||
+          video.dataset.veyocastNativeResume === "1" || !video.autoplay ||
+          error instanceof DOMException && error.name === "AbortError") return;
+      if (video.error) return;
+      reportFailureRef.current("VIDEO_PLAY_REJECTED");
+    };
+    try { void video.play()?.catch(reject); } catch (error) { reject(error); }
+  }, []);
+
   useEffect(() => {
-    if (item.kind !== "video" || passive) return;
-    const startedAt = performance.now();
+    const video = videoRef.current;
+    if (item.kind !== "video" || !video || passive) return;
+    const tracker = new VideoProgress(performance.now());
+    progress.current = tracker;
+    const main = Boolean(video.closest('[data-main-playback="true"]'));
+    if (main && sampleRef) sampleRef.current = { element: video, progress: tracker };
+    let callback: number | undefined;
+    let stopped = false;
+    const supported = typeof video.requestVideoFrameCallback === "function";
+    const suspended = () => document.hidden || externallyPausedRef.current ||
+      video.dataset.veyocastManualPause === "1" || video.dataset.veyocastNativeResume === "1" || !video.autoplay;
+    const frame = (position: number) => {
+      if (failureReportedRef.current || hasEndedRef.current || stopped) return;
+      tracker.suspend(suspended(), performance.now());
+      const previous = tracker.frames;
+      tracker.frame(position, performance.now());
+      if (tracker.frames === previous) return;
+      if (!previous) firstFrameCallback.current();
+      if (main && tracker.moving) notifyProgress?.();
+    };
+    function request() {
+      callback = video!.requestVideoFrameCallback((_, metadata) => {
+        if (stopped || hasEndedRef.current || failureReportedRef.current) return;
+        frame(metadata.mediaTime);
+        request();
+      });
+    }
+    const resume = () => {
+      tracker.suspend(suspended(), performance.now());
+      if (!suspended() && video.paused && !video.ended && !hasEndedRef.current) tryPlay(video);
+    };
+    const rejected = () => { if (!suspended()) reportFailureRef.current("VIDEO_PLAY_REJECTED"); };
+    const sample = () => {
+      if (!supported && video.readyState >= 2 && video.videoWidth > 0 && !video.seeking && video.currentTime > 0) frame(video.currentTime);
+    };
+    if (supported) request();
+    video.addEventListener("timeupdate", sample);
+    video.addEventListener("veyocast:play-rejected", rejected);
+    document.addEventListener("visibilitychange", resume);
     const interval = window.setInterval(() => {
+      if (hasEndedRef.current || failureReportedRef.current) return;
       const now = performance.now();
-      if (hasEndedRef.current) return;
-      if (isPausedRef.current || externallyPausedRef.current) return;
-      if (!hasStartedRef.current && now - startedAt >= watchdogTimeoutMs) {
-        reportFailure("VIDEO_START_TIMEOUT");
-        return;
-      }
-      if (hasStartedRef.current && now - lastProgressAtRef.current >= watchdogTimeoutMs) {
-        reportFailure(
-          lastSignalRef.current ? "VIDEO_STALLED_TIMEOUT" : "VIDEO_PROGRESS_TIMEOUT"
-        );
-      }
+      tracker.suspend(suspended(), now);
+      sample();
+      const atEnd = video.ended || (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime >= video.duration - 0.02);
+      const failure = tracker.failure(now, watchdogTimeoutMs, video.paused, atEnd);
+      if (failure) reportFailureRef.current(failure);
     }, Math.min(1_000, Math.max(125, Math.floor(watchdogTimeoutMs / 2))));
-    return () => window.clearInterval(interval);
-  }, [item.kind, passive, reportFailure, watchdogTimeoutMs]);
+    return () => {
+      stopped = true;
+      if (callback !== undefined) video.cancelVideoFrameCallback?.(callback);
+      if (sampleRef?.current?.element === video) sampleRef.current = null;
+      document.removeEventListener("visibilitychange", resume);
+      video.removeEventListener("timeupdate", sample);
+      video.removeEventListener("veyocast:play-rejected", rejected);
+      window.clearInterval(interval);
+    };
+  }, [item.kind, passive, watchdogTimeoutMs, sampleRef, notifyProgress, sourceUrl, tryPlay]);
+
+  useLayoutEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    return () => {
+      queueMicrotask(() => {
+        if (video.isConnected) return;
+        safelyPauseVideo(video);
+        video.removeAttribute("src");
+        video.load();
+      });
+    };
+  }, []);
 
   const completeVideoPlayback = useCallback(() => {
-    if (passive || hasEndedRef.current) return;
+    if (passive || hasEndedRef.current || failureReportedRef.current) return;
+    if (item.source.bytes && !progress.current.firstFrame) {
+      reportFailureRef.current("VIDEO_FRAME_TIMEOUT");
+      return;
+    }
     hasEndedRef.current = true;
-    isPausedRef.current = false;
     hasStartedRef.current = true;
     safelyPauseVideo(videoRef.current);
     onPlaybackStateChange?.("ended");
     reportReady();
     onEnded(item.id);
-  }, [item.id, onEnded, onPlaybackStateChange, passive, reportReady]);
+  }, [item.id, item.source.bytes, onEnded, onPlaybackStateChange, passive, reportReady]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -3277,45 +3621,24 @@ function BinaryPlaybackMedia({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (item.kind !== "video" || !video || passive) return;
-    if (paused) {
-      isPausedRef.current = true;
-      safelyPauseVideo(video);
-      return;
-    }
-    isPausedRef.current = false;
-    if (video.readyState >= 2 && !hasEndedRef.current) {
-      const playResult = video.play();
-      if (playResult && typeof playResult.catch === "function") {
-        void playResult.catch(() => undefined);
-      }
-    }
-  }, [item.kind, passive, paused]);
+    if (item.kind !== "video" || !video) return;
+    if (passive) { safelyPauseVideo(video); return; }
+    progress.current.suspend(paused, performance.now());
+    if (paused) safelyPauseVideo(video);
+    else if (video.readyState >= 2 && !hasEndedRef.current && video.dataset.veyocastManualPause !== "1") tryPlay(video);
+  }, [item.kind, passive, paused, tryPlay]);
 
   useEffect(() => {
     const video = videoRef.current;
     if (item.kind !== "video" || !video || passive) return;
 
     hasEndedRef.current = false;
-    isPausedRef.current = false;
     hasStartedRef.current = false;
-    lastCurrentTimeRef.current = 0;
-    lastProgressAtRef.current = performance.now();
-    lastSignalRef.current = null;
-
-    try {
-      video.load();
-      const playResult = externallyPausedRef.current ? null : video.play();
-      if (playResult && typeof playResult.catch === "function") {
-        void playResult.catch(() => {
-          // De startwatchdog probeert fallback/herstel gecontroleerd; een
-          // autoplay-rejectie mag niet als een fatale clientfout eindigen.
-        });
-      }
-    } catch {
-      reportFailureRef.current("VIDEO_ERROR");
-    }
-  }, [item.kind, passive, sourceUrl]);
+    if (!sourceUrl) return;
+    if (video.getAttribute("src") !== sourceUrl) video.src = sourceUrl;
+    video.load();
+    if (!externallyPausedRef.current) tryPlay(video);
+  }, [item.kind, passive, sourceUrl, tryPlay]);
 
   if (item.kind === "video") {
     return (
@@ -3358,21 +3681,19 @@ function BinaryPlaybackMedia({
         onPause={() => {
           if (passive || hasEndedRef.current) return;
           if (!hasStartedRef.current) return;
-          isPausedRef.current = true;
+          if (document.hidden || !videoRef.current?.autoplay || externallyPausedRef.current) progress.current.suspend(true, performance.now());
           onPlaybackStateChange?.("paused");
         }}
         onPlaying={() => {
           if (passive) return;
-          isPausedRef.current = false;
           hasStartedRef.current = true;
-          lastProgressAtRef.current = performance.now();
-          lastSignalRef.current = null;
+          progress.current.started = true;
           onPlaybackStateChange?.("playing");
-          reportVideoFirstFrame();
+          if (!item.source.bytes && item.source.posterUrl) reportVideoFirstFrame();
         }}
         onStalled={() => {
           if (passive) return;
-          lastSignalRef.current = "stalled";
+          progress.current.buffering = true;
         }}
         onTimeUpdate={(event) => {
           if (passive) return;
@@ -3384,15 +3705,11 @@ function BinaryPlaybackMedia({
             completeVideoPlayback();
             return;
           }
-          if (currentTime > lastCurrentTimeRef.current + 0.01) {
-            lastCurrentTimeRef.current = currentTime;
-            lastProgressAtRef.current = performance.now();
-            lastSignalRef.current = null;
-          }
+
         }}
         onWaiting={() => {
           if (passive) return;
-          lastSignalRef.current = "waiting";
+          progress.current.buffering = true;
         }}
         playsInline
         poster={item.source.posterUrl}

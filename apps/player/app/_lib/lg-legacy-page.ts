@@ -10871,9 +10871,11 @@ export function renderLgLegacyHtml() {
         expiresAt <= serverNow
       ) return;
       alreadyExecuted = executed.indexOf(command.nonce) !== -1;
+      var started = performance.now();
+      if (alreadyExecuted && command.commandType === "RELOAD_PLAYER") return;
       commandRequest(command, "acknowledged", null, function (acknowledged) {
         if (!acknowledged) return;
-        if (!alreadyExecuted) rememberCommand(command.nonce);
+        if (!alreadyExecuted && command.commandType !== "RELOAD_PLAYER") rememberCommand(command.nonce);
         commandRequest(command, "completed", null, function (completed, body) {
           if (!completed) return;
           if (command.commandType === "RECOVER_PAIRING" && validCredential(body && body.deviceToken)) {
@@ -10886,6 +10888,8 @@ export function renderLgLegacyHtml() {
             clearInvalidDeviceCredential();
             ensurePairing();
           } else if (command.commandType === "RELOAD_PLAYER") {
+            if ((body && body.alreadyCompleted) || serverNow + performance.now() - started >= expiresAt || readExecutedCommands().indexOf(command.nonce) !== -1) return;
+            rememberCommand(command.nonce);
             if (command.payload && command.payload.view === "video-diagnostics") window.location.replace("/lg/probe?returnToPlayer=1");
             else window.location.reload();
           }
@@ -11090,6 +11094,11 @@ export function renderLgLegacyHtml() {
     if (legacyIsCompositionZone) { lgInstallZoneBridge(); return; }
     window.setInterval(function () { lgCompositionCancelBoundary(); }, 250);
     ensureVideoCacheWorker();
+    window.setInterval(function () {
+      if (!runtime.deviceToken || runtime.syncFailures || navigator.onLine === false) return;
+      runtime.manifestEtag = null;
+      requestDynamicManifestCheck();
+    }, 300000);
     window.setInterval(sendHeartbeat, CONFIG.heartbeatIntervalMs);
     window.setInterval(pollCommands, CONFIG.commandIntervalMs);
     window.addEventListener("online", function () {

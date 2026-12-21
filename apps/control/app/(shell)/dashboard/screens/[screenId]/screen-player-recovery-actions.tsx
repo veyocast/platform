@@ -12,6 +12,8 @@ import {
   DialogTitle,
   DialogTrigger
 } from "@veyocast/ui";
+import { useState } from "react";
+import { useFormStatus } from "react-dom";
 import { RefreshCw, RotateCcw, Unplug } from "lucide-react";
 
 import { queuePlayerRecoveryCommand } from "../actions";
@@ -176,13 +178,21 @@ function ForceUnpairDialog({
   );
 }
 
-function ReloadPlayerDialog({
+function ReloadButton({ disabled }: { disabled: boolean }) {
+  const { pending } = useFormStatus();
+  return <Button disabled={disabled || pending} type="submit" variant="primary">
+    {pending ? "Opdracht wordt verstuurd…" : "Opnieuw laden"}
+  </Button>;
+}
+
+export function ReloadPlayerDialog({
   canManage,
   screenId,
   screenName
 }: ScreenPlayerRecoveryActionsProps) {
+  const [nonce, setNonce] = useState("");
   return (
-    <Dialog>
+    <Dialog onOpenChange={open => { if (open) setNonce(crypto.randomUUID()); }}>
       <DialogTrigger asChild>
         <Button disabled={!canManage} type="button" variant="secondary">
           <RefreshCw aria-hidden="true" size={17} /> Player opnieuw laden
@@ -198,6 +208,7 @@ function ReloadPlayerDialog({
         </DialogHeader>
         <form action={queuePlayerRecoveryCommand}>
           <DialogBody>
+            <input name="nonce" type="hidden" value={nonce} />
             <CommandFields commandType="RELOAD_PLAYER" screenId={screenId} />
             <p className="notice">
               De opdracht verloopt na vijf minuten wanneer de Player niet
@@ -208,9 +219,7 @@ function ReloadPlayerDialog({
             <DialogClose asChild>
               <Button type="button" variant="secondary">Annuleren</Button>
             </DialogClose>
-            <Button disabled={!canManage} type="submit" variant="primary">
-              Opnieuw laden
-            </Button>
+            <ReloadButton disabled={!canManage || !nonce} />
           </DialogFooter>
         </form>
       </DialogContent>

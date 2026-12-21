@@ -21,3 +21,9 @@ it("invalid or future cached proof timestamps stay unknown independently of vali
  const current=mobileScreenSummarySchema.parse({...old,statusEvidence:{screenStatus:"active",deviceStatus:"paired",kind:"online",publicationKind:"unconfirmed",desiredReleaseLabel:null,desiredPublishedAt:null,confirmedAt:future,reportedSourceRevision:3,reportedSourceAt:future,sources:[{snapshotId:"29600000-0000-4000-8000-000000000001",sourceName:"Sportlink",sourceKind:"sportlink",datasetKey:"competitions",lastSuccessAt:future,lastAttemptAt:null,checkedAt:null,dataRevision:4,contentHash:null,lastErrorCode:null}]}});
  expect(mobileScreenStatus(current,now)).toMatchObject({kind:"online",confirmedAt:null,reportedSourceRevision:null,reportedSourceAt:null,sources:[{lastSuccessAt:null}]});
 });
+
+it("T09 shows the playback alert only during fresh contact", () => {
+  const stalled = mobileScreenSummarySchema.parse({ ...old, lastErrorCode: "PLAYBACK_STALLED" });
+  expect(mobileScreenStatus(stalled, now)).toMatchObject({ label: "Online · afspelen vastgelopen", tone: "critical" });
+  expect(mobileScreenStatus(stalled, now + 3600000).label).toBe("Offline");
+});

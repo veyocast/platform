@@ -239,7 +239,11 @@ describe("zelfstandige LG Legacy Player", () => {
     expect(html).toContain("executeCommand(commands[index], serverNow)");
     expect(html).toContain("expiresAt <= serverNow");
     expect(html).toContain("LEGACY_CLOCK_SKEW");
-    expect(html).toContain("if (!alreadyExecuted) rememberCommand(command.nonce)");
+    expect(html).toContain('if (!alreadyExecuted && command.commandType !== "RELOAD_PLAYER") rememberCommand(command.nonce)');
+    expect(html).toContain('if (alreadyExecuted && command.commandType === "RELOAD_PLAYER") return;');
+    expect(html).toContain("serverNow + performance.now() - started >= expiresAt");
+    expect(html).toContain("readExecutedCommands().indexOf(command.nonce) !== -1) return;");
+    expect(html).toContain("body && body.alreadyCompleted");
     expect(html).not.toContain(
       'new Date(command.expiresAt || "").getTime() <= now()'
     );
